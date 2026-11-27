@@ -1,6 +1,22 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-019 2026-11-27 插件配置页来自 Schemastery Config，namespace 是 Loader 行 id
+
+插件设置页不是自绘的：Plugin Manager 从 `export const Config`（Schemastery）投影 JSON
+Schema 渲染表单，`dsh-app-boot` 在投影时先安装 `installRuntimeInterception`，所以插件
+里的 `import z from '@deepseek-ai/schemastery'` 能解析。浏览器侧用
+`ctx.configForms.get(<Loader 行 id>)` 读同一份文档 —— 对 dsh-yazi 就是 `dsh-yazi`，
+注意不是包名。字段全部 `.volatile()`，改开关无需重启插件或 PTY。
+
+两个行为开关：
+- `takeoverShortcut`：DSH 的快捷键注册表对重复默认绑定直接抛错，所以不能注册第二个
+  ⌘P。改为捕获阶段监听 keydown（window, capture），命中 primary+P 时
+  preventDefault + stopPropagation，把 ⌘P 从「文件」手里拿走，只在本视图挂载期间生效。
+- `fullScreen`：在 body 上写 `data-dsh-yazi-fullscreen`，配合一条 CSS 隐藏
+  `[data-composer-seat]`。刻意不隐藏标签栏，否则用户没法切回对话。
+
+
 ## DEC-018 2026-11-27 终端字体以 DSH 设置为准，不自定义
 
 面板原来硬编码 `ui-monospace, SFMono-Regular, Menlo, monospace` / 13px，与

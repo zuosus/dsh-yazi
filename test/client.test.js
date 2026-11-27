@@ -85,6 +85,14 @@ function fakeCtx(bag) {
         return key
       },
     },
+    configForms: {
+      // Mirrors the served settings document; tests override bag.configValue.
+      get: (namespace) => ({
+        getSnapshot: () => ({ value: bag.configValue ?? {} }),
+        subscribe: () => () => {},
+        namespace,
+      }),
+    },
     slots: {
       inject: (name, fn) => { bag.injected.push(name); return fn() },
       register: (options, component) => {
@@ -101,9 +109,10 @@ test('client.js declares the package id and factory', () => {
   assert.equal(typeof descriptor.factory, 'function')
 })
 
-test('the plugin injects only slots and locale', () => {
+test('the plugin injects the services the panel actually uses', () => {
   const { plugin } = loadPlugin()
-  assert.deepEqual([...plugin.inject], ['slots', 'locale'])
+  // configForms carries this entry's settings document to the browser half.
+  assert.deepEqual([...plugin.inject], ['slots', 'locale', 'configForms'])
 })
 
 test('apply registers the dictionaries, the styles and the conversation view tab', () => {
@@ -320,4 +329,88 @@ test('an out-of-range terminal font size is clamped', () => {
   assert.equal(context.readTerminalFont(context.document).fontSize, 20)
   const tiny = loadAssets({ terminalFamily: 'X', terminalSize: 1 })
   assert.equal(tiny.readTerminalFont(tiny.document).fontSize, 10)
+})
+
+test('panel options default to off when no settings document is served', () => {
+  const context = loadAssets({})
+  assert.deepEqual({ ...context.readPanelOptions(undefined) }, { takeoverShortcut: false, fullScreen: false })
+})
+
+test('panel options follow the settings document', () => {
+  const context = loadAssets({})
+  const form = { getSnapshot: () => ({ value: { takeoverShortcut: true, fullScreen: true } }) }
+  assert.deepEqual({ ...context.readPanelOptions(form) }, { takeoverShortcut: true, fullScreen: true })
+  const partial = { getSnapshot: () => ({ value: { fullScreen: true } }) }
+  assert.deepEqual({ ...context.readPanelOptions(partial) }, { takeoverShortcut: false, fullScreen: true })
+})
+
+test('full screen marks the body and clears the mark when disabled', () => {
+  const context = loadAssets({})
+  const body = { dataset: {} }
+  context.applyFullScreen({ body }, true)
+  assert.equal(body.dataset.dshYaziFullscreen, '')
+  context.applyFullScreen({ body }, false)
+  assert.equal('dshYaziFullscreen' in body.dataset, false)
+})
+
+test('the full-screen stylesheet hides the composer seat only', () => {
+  const { plugin, context } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  const css = context.document._head.find((element) => element.id === 'dsh-yazi-styles').textContent
+  assert.match(css, /body\[data-dsh-yazi-fullscreen\]\s*\[data-composer-seat\]/)
+  // The tab/view row must stay reachable so the user can switch back out.
+  assert.equal(/data-dsh-yazi-fullscreen\][^{]*header/.test(css), false)
+})
+
+test('the shortcut takeover swallows primary+P and can be removed', () => {
+  const context = loadAssets({})
+  const listeners = []
+  let taken = 0
+  const win = {
+    addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
+    removeEventListener: (type, fn) => {
+      const at = listeners.findIndex((l) => l.type === type && l.fn === fn)
+      if (at !== -1) listeners.splice(at, 1)
+    },
+  }
+  const dispose = context.installShortcutTakeover(win, () => { taken += 1 })
+  assert.equal(listeners.length, 1)
+  assert.equal(listeners[0].capture, true, 'must run in the capture phase to beat DSH')
+
+  let prevented = 0
+  let stopped = 0
+  const event = { key: 'p', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault: () => { prevented += 1 }, stopPropagation: () => { stopped += 1 } }
+  listeners[0].fn(event)
+  assert.equal(taken, 1)
+  assert.equal(prevented, 1)
+  assert.equal(stopped, 1)
+
+  // Modified variants and other keys belong to DSH or yazi.
+  taken = 0
+  listeners[0].fn({ key: 'p', metaKey: true, altKey: true, preventDefault() {}, stopPropagation() {} })
+  listeners[0].fn({ key: 'p', metaKey: false, ctrlKey: false, preventDefault() {}, stopPropagation() {} })
+  listeners[0].fn({ key: 'k', metaKey: true, preventDefault() {}, stopPropagation() {} })
+  assert.equal(taken, 0)
+
+  dispose()
+  assert.equal(listeners.length, 0)
+})
+
+test('the view reads its switches from the dsh-yazi settings document', () => {
+  const { plugin } = loadPlugin()
+  const seen = []
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [],
+    configValue: { takeoverShortcut: true, fullScreen: true },
+  }
+  plugin.apply(fakeCtx(bag))
+  const component = bag.registrations[0].component
+  const wrapper = component({ sessionId: 's1', useProjection: () => undefined })
+  // The wrapper receives the configForms handle so the view can mirror it live.
+  assert.equal(typeof wrapper.props.form.getSnapshot, 'function')
+  const snapshot = wrapper.props.form.getSnapshot()
+  seen.push(snapshot.value)
+  assert.deepEqual(seen.at(-1), { takeoverShortcut: true, fullScreen: true })
 })

@@ -1,6 +1,13 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-016 2026-11-27 测试加载的是构建产物，不是源码
+
+client 测试里 `loadPlugin()` 读的是 `client.js`（构建产物），而新增的
+`loadAssets()` 读 `src/client/assets.js`。改了源码只跑测试会出现「实现明明写了却
+失败」，因为产物没重建。改 client 源码后先 `make build` 再判断红绿。
+
+
 ## LES-015 2026-11-27 主题设置读 body.style，不读 getComputedStyle
 
 ui-theme 写入并读取的都是 `document.body.style.getPropertyValue('--dsh-...')`。

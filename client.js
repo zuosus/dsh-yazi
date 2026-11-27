@@ -70,6 +70,11 @@ function loadXterm() {
 const PANEL_ID = 'yazi'
 /** Locale namespace owned by this plugin. */
 const NS = 'yazi'
+/**
+ * Loader row id owned by this bundle. `configForms` serves that row's Config
+ * document under this namespace, which is how the panel reads its settings.
+ */
+const ENTRY_ID = 'dsh-yazi'
 /** Host upgrade route that carries the PTY. */
 const SOCKET_PATH = '/dsh-yazi/pty'
 /** Marks this plugin's stylesheet so disposal can find it again. */
@@ -107,6 +112,10 @@ const CSS = [
   '.dshyz-overlay[hidden]{display:none}',
   '.dshyz-msg{max-width:46ch;opacity:.9;line-height:1.5}',
   '.dshyz-hint{font-size:11px;opacity:.65;margin-top:2px}',
+  // Full-screen mode: the panel keeps the tab row (so the user can switch
+  // back) and drops the composer column, letting the terminal take the area.
+  'body[data-dsh-yazi-fullscreen] [data-composer-seat]{display:none!important}',
+  'body[data-dsh-yazi-fullscreen] [data-conversation-region="composer"]{display:none!important}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -272,6 +281,72 @@ function readTerminalFont(doc) {
     fontFamily: family === '' ? fallback.fontFamily : `${family}, ${fallback.fontFamily}`,
     fontSize,
   }
+}
+
+/** Body attribute scoping the full-screen stylesheet. */
+const FULLSCREEN_ATTR = 'dshYaziFullscreen'
+
+/**
+ * Panel behaviour switches from this plugin's settings document.
+ *
+ * `form` is the `configForms` handle for the owning entry; a profile that
+ * serves no settings document yields both switches off, so the panel keeps
+ * DSH's own shortcuts and layout.
+ *
+ * @param form configForms handle, or undefined.
+ * @returns {{ takeoverShortcut: boolean, fullScreen: boolean }}
+ */
+function readPanelOptions(form) {
+  let value = {}
+  try {
+    value = form?.getSnapshot?.()?.value ?? {}
+  } catch {
+    value = {}
+  }
+  return {
+    takeoverShortcut: value?.takeoverShortcut === true,
+    fullScreen: value?.fullScreen === true,
+  }
+}
+
+/**
+ * Mark or unmark the page body for the full-screen layout.
+ * @param doc Document-like owner of the body (defaults to the page document).
+ * @param enabled whether yazi should occupy the whole session area.
+ */
+function applyFullScreen(doc, enabled) {
+  const target = doc ?? (typeof document === 'undefined' ? undefined : document)
+  const dataset = target?.body?.dataset
+  if (dataset === undefined || dataset === null) return
+  if (enabled) dataset[FULLSCREEN_ATTR] = ''
+  else delete dataset[FULLSCREEN_ATTR]
+}
+
+/**
+ * Take the primary+P (⌘P / Ctrl+P) gesture away from the Files command.
+ *
+ * DSH's shortcut registry refuses a second command bound to a reserved
+ * combination, so the takeover is a capture-phase listener: it runs before the
+ * registry's own handler and stops the event there. Only the plain primary+P
+ * combination is taken; anything else stays with DSH or reaches yazi.
+ *
+ * @param win Window-like owner of the gesture.
+ * @param onTaken Called when the gesture is claimed.
+ * @returns Disposer removing the listener.
+ */
+function installShortcutTakeover(win, onTaken) {
+  const handler = (event) => {
+    if (event === null || typeof event !== 'object') return
+    const key = event.key
+    if (key !== 'p' && key !== 'P') return
+    if (event.metaKey !== true && event.ctrlKey !== true) return
+    if (event.altKey === true || event.shiftKey === true) return
+    event.preventDefault?.()
+    event.stopPropagation?.()
+    onTaken?.()
+  }
+  win.addEventListener('keydown', handler, true)
+  return () => win.removeEventListener('keydown', handler, true)
 }
 
 /** Inject a stylesheet once, replacing an older copy of the same id. */
@@ -497,6 +572,13 @@ function mountYaziTerminal(options) {
   return {
     resize: scheduleFit,
     send,
+    focus() {
+      try {
+        term.focus?.()
+      } catch {
+        // A disposed terminal has nothing to focus.
+      }
+    },
     kill() {
       send({ t: 'kill' })
     },
@@ -553,6 +635,7 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId
       const useProjection = props.useProjection
       const t = props.t
+      const form = props.form
 
       // Session-scope gives us the live workingDirectory projection directly;
       // a Host `workspace-root/change` updates it, so it is never stale.
@@ -566,6 +649,10 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = React.useState(null)
       // Bumping this tears down and rebuilds the socket and terminal.
       const [generation, setGeneration] = React.useState(0)
+      // Behaviour switches come from this plugin's settings document and are
+      // mirrored live, so toggling one never needs a page reload.
+      const [options, setOptions] = React.useState(() => readPanelOptions(form))
+      const focusRef = React.useRef(null)
       const [serverEpoch, setServerEpoch] = React.useState(null)
 
       // A Host restart rebuilds its routes, so a long-lived page must reconnect
@@ -577,6 +664,27 @@ window.__ModuleLoader__.load({
         if (epoch !== undefined) setServerEpoch(epoch)
         return undefined
       }, [])
+
+      React.useEffect(() => {
+        if (form === undefined || form === null || typeof form.subscribe !== 'function') return undefined
+        return form.subscribe(() => setOptions(readPanelOptions(form)))
+      }, [form])
+
+      // Full screen: mark the body while this view owns the area. The tag row
+      // stays visible, so the cleanup here is what restores the composer when
+      // the user switches to another view.
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        applyFullScreen(document, options.fullScreen)
+        return () => applyFullScreen(document, false)
+      }, [options.fullScreen])
+
+      // Shortcut takeover: claim primary+P only while this view is mounted,
+      // which is exactly while the Yazi tab is the visible one.
+      React.useEffect(() => {
+        if (options.takeoverShortcut !== true || typeof window === 'undefined') return undefined
+        return installShortcutTakeover(window, () => focusRef.current?.())
+      }, [options.takeoverShortcut])
 
       React.useEffect(() => {
         const stage = stageRef.current
@@ -634,7 +742,12 @@ window.__ModuleLoader__.load({
           return undefined
         }
 
-        return () => terminal.dispose()
+        focusRef.current = () => terminal.focus()
+
+        return () => {
+          focusRef.current = null
+          terminal.dispose()
+        }
       }, [generation, sessionId, directory, serverEpoch])
 
       return h('div', { className: 'dshyz-root' }, [
@@ -700,10 +813,13 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
         const t = makeT(ctx.locale.bind(NS))
+        // Settings document for this entry; the id is the Loader row's id, which
+        // is the namespace `configForms` serves the row's Config under.
+        const form = ctx.configForms.get(ENTRY_ID)
 
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
@@ -724,6 +840,7 @@ window.__ModuleLoader__.load({
           sessionId: props.sessionId,
           useProjection: props.useProjection,
           t,
+          form,
         }))), 'yazi: conversation view tab')
       },
     }

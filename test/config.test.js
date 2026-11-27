@@ -111,3 +111,33 @@ test('the diagnostic log appends one line per stage to a file', async () => {
   assert.match(text, /upgrade \/dsh-yazi\/pty\?sid=s1/)
   assert.match(text, /failed spawn: ENOENT/)
 })
+
+test('normalizeConfig accepts the two panel-behavior options', () => {
+  const config = normalizeConfig({ takeoverShortcut: true, fullScreen: true })
+  assert.equal(config.takeoverShortcut, true)
+  assert.equal(config.fullScreen, true)
+})
+
+test('the panel-behavior options default to off', () => {
+  const config = normalizeConfig()
+  assert.equal(config.takeoverShortcut, false)
+  assert.equal(config.fullScreen, false)
+})
+
+test('non-boolean panel-behavior values fall back to off', () => {
+  const config = normalizeConfig({ takeoverShortcut: 'yes', fullScreen: 1 })
+  assert.equal(config.takeoverShortcut, false)
+  assert.equal(config.fullScreen, false)
+})
+
+test('the plugin declares a Config schema so the settings page can render it', async () => {
+  const mod = await import('../index.js')
+  // A Schemastery schema is a callable object carrying the Standard Schema face.
+  assert.equal(typeof mod.Config, 'function')
+  assert.equal(typeof mod.Config['~standard'].validate, 'function')
+  const result = mod.Config['~standard'].validate({})
+  assert.ok(!result.issues, 'an empty config must validate against defaults')
+  assert.equal(result.value.takeoverShortcut, false)
+  assert.equal(result.value.fullScreen, false)
+  assert.equal(result.value.yaziPath, 'yazi')
+})

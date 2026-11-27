@@ -9,3 +9,6 @@
         rows: 30
         idleMinutes: 30
         maxSessions: 8
+        # Panel behaviour, surfaced on this plugin's settings page.
+        takeoverShortcut: false
+        fullScreen: false

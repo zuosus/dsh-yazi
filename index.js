@@ -13,6 +13,7 @@
  * would be useless. The route requires authentication and only ever spawns the
  * configured yazi binary.
  */
+import z from '@deepseek-ai/schemastery'
 import { stat } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -30,6 +31,9 @@ const DEFAULTS = {
   idleMinutes: 30,
   maxSessions: 8,
   editor: undefined,
+  // Panel behaviour, read by the browser half through `configForms`.
+  takeoverShortcut: false,
+  fullScreen: false,
 }
 
 function positive(value, fallback) {
@@ -42,6 +46,27 @@ function nonNegative(value, fallback) {
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
+
+/**
+ * Settings document served under this plugin's `dsh-yazi` namespace.
+ *
+ * Every field is volatile: the browser half mirrors them through
+ * `configForms`, and flipping one must take effect without restarting the
+ * Host or the PTY that is already running.
+ */
+export const Config = z.object({
+  yaziPath: z.string().default(DEFAULTS.yaziPath).description('yazi 可执行文件路径（裸名称按 PATH 查找，找不到会回退到 Homebrew 常见位置）'),
+  extraArgs: z.array(z.string()).default([]).description('附加给 yazi 的命令行参数'),
+  cols: z.number().step(1).min(20).max(500).default(DEFAULTS.cols).description('首次打开时的终端列数'),
+  rows: z.number().step(1).min(5).max(300).default(DEFAULTS.rows).description('首次打开时的终端行数'),
+  idleMinutes: z.number().step(1).min(0).max(720).default(DEFAULTS.idleMinutes).description('空闲多少分钟后结束 yazi 进程（0 = 永不回收）'),
+  maxSessions: z.number().step(1).min(1).max(32).default(DEFAULTS.maxSessions).description('同时保留的 yazi 进程上限'),
+  editor: z.string().default('').description('传给 yazi 的 EDITOR（留空 = 沿用环境变量）'),
+  takeoverShortcut: z.boolean().default(DEFAULTS.takeoverShortcut)
+    .description('Yazi 标签可见时，用 ⌘P / Ctrl+P 打开 yazi，而不是「文件」面板'),
+  fullScreen: z.boolean().default(DEFAULTS.fullScreen)
+    .description('让 yazi 占满整个会话区域（隐藏输入框等编辑元素，标签栏保留以便切回）'),
+})
 
 /** Normalize the patch row's config into spawn-ready values. */
 export function normalizeConfig(raw = {}) {
@@ -58,6 +83,8 @@ export function normalizeConfig(raw = {}) {
     idleMinutes: nonNegative(raw.idleMinutes, DEFAULTS.idleMinutes),
     maxSessions: Math.round(positive(raw.maxSessions, DEFAULTS.maxSessions)),
     editor: editor.length > 0 ? editor : undefined,
+    takeoverShortcut: raw.takeoverShortcut === true,
+    fullScreen: raw.fullScreen === true,
   }
 }
 

@@ -187,6 +187,13 @@ function mountYaziTerminal(options) {
   return {
     resize: scheduleFit,
     send,
+    focus() {
+      try {
+        term.focus?.()
+      } catch {
+        // A disposed terminal has nothing to focus.
+      }
+    },
     kill() {
       send({ t: 'kill' })
     },

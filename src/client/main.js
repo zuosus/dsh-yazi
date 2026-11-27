@@ -25,6 +25,7 @@ window.__ModuleLoader__.load({
       const sessionId = props.sessionId
       const useProjection = props.useProjection
       const t = props.t
+      const form = props.form
 
       // Session-scope gives us the live workingDirectory projection directly;
       // a Host `workspace-root/change` updates it, so it is never stale.
@@ -38,6 +39,10 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = React.useState(null)
       // Bumping this tears down and rebuilds the socket and terminal.
       const [generation, setGeneration] = React.useState(0)
+      // Behaviour switches come from this plugin's settings document and are
+      // mirrored live, so toggling one never needs a page reload.
+      const [options, setOptions] = React.useState(() => readPanelOptions(form))
+      const focusRef = React.useRef(null)
       const [serverEpoch, setServerEpoch] = React.useState(null)
 
       // A Host restart rebuilds its routes, so a long-lived page must reconnect
@@ -49,6 +54,27 @@ window.__ModuleLoader__.load({
         if (epoch !== undefined) setServerEpoch(epoch)
         return undefined
       }, [])
+
+      React.useEffect(() => {
+        if (form === undefined || form === null || typeof form.subscribe !== 'function') return undefined
+        return form.subscribe(() => setOptions(readPanelOptions(form)))
+      }, [form])
+
+      // Full screen: mark the body while this view owns the area. The tag row
+      // stays visible, so the cleanup here is what restores the composer when
+      // the user switches to another view.
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        applyFullScreen(document, options.fullScreen)
+        return () => applyFullScreen(document, false)
+      }, [options.fullScreen])
+
+      // Shortcut takeover: claim primary+P only while this view is mounted,
+      // which is exactly while the Yazi tab is the visible one.
+      React.useEffect(() => {
+        if (options.takeoverShortcut !== true || typeof window === 'undefined') return undefined
+        return installShortcutTakeover(window, () => focusRef.current?.())
+      }, [options.takeoverShortcut])
 
       React.useEffect(() => {
         const stage = stageRef.current
@@ -106,7 +132,12 @@ window.__ModuleLoader__.load({
           return undefined
         }
 
-        return () => terminal.dispose()
+        focusRef.current = () => terminal.focus()
+
+        return () => {
+          focusRef.current = null
+          terminal.dispose()
+        }
       }, [generation, sessionId, directory, serverEpoch])
 
       return h('div', { className: 'dshyz-root' }, [
@@ -172,10 +203,13 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
         const t = makeT(ctx.locale.bind(NS))
+        // Settings document for this entry; the id is the Loader row's id, which
+        // is the namespace `configForms` serves the row's Config under.
+        const form = ctx.configForms.get(ENTRY_ID)
 
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
@@ -196,6 +230,7 @@ window.__ModuleLoader__.load({
           sessionId: props.sessionId,
           useProjection: props.useProjection,
           t,
+          form,
         }))), 'yazi: conversation view tab')
       },
     }

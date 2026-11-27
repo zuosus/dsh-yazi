@@ -6,6 +6,11 @@
 const PANEL_ID = 'yazi'
 /** Locale namespace owned by this plugin. */
 const NS = 'yazi'
+/**
+ * Loader row id owned by this bundle. `configForms` serves that row's Config
+ * document under this namespace, which is how the panel reads its settings.
+ */
+const ENTRY_ID = 'dsh-yazi'
 /** Host upgrade route that carries the PTY. */
 const SOCKET_PATH = '/dsh-yazi/pty'
 /** Marks this plugin's stylesheet so disposal can find it again. */
@@ -43,6 +48,10 @@ const CSS = [
   '.dshyz-overlay[hidden]{display:none}',
   '.dshyz-msg{max-width:46ch;opacity:.9;line-height:1.5}',
   '.dshyz-hint{font-size:11px;opacity:.65;margin-top:2px}',
+  // Full-screen mode: the panel keeps the tab row (so the user can switch
+  // back) and drops the composer column, letting the terminal take the area.
+  'body[data-dsh-yazi-fullscreen] [data-composer-seat]{display:none!important}',
+  'body[data-dsh-yazi-fullscreen] [data-conversation-region="composer"]{display:none!important}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -208,6 +217,72 @@ function readTerminalFont(doc) {
     fontFamily: family === '' ? fallback.fontFamily : `${family}, ${fallback.fontFamily}`,
     fontSize,
   }
+}
+
+/** Body attribute scoping the full-screen stylesheet. */
+const FULLSCREEN_ATTR = 'dshYaziFullscreen'
+
+/**
+ * Panel behaviour switches from this plugin's settings document.
+ *
+ * `form` is the `configForms` handle for the owning entry; a profile that
+ * serves no settings document yields both switches off, so the panel keeps
+ * DSH's own shortcuts and layout.
+ *
+ * @param form configForms handle, or undefined.
+ * @returns {{ takeoverShortcut: boolean, fullScreen: boolean }}
+ */
+function readPanelOptions(form) {
+  let value = {}
+  try {
+    value = form?.getSnapshot?.()?.value ?? {}
+  } catch {
+    value = {}
+  }
+  return {
+    takeoverShortcut: value?.takeoverShortcut === true,
+    fullScreen: value?.fullScreen === true,
+  }
+}
+
+/**
+ * Mark or unmark the page body for the full-screen layout.
+ * @param doc Document-like owner of the body (defaults to the page document).
+ * @param enabled whether yazi should occupy the whole session area.
+ */
+function applyFullScreen(doc, enabled) {
+  const target = doc ?? (typeof document === 'undefined' ? undefined : document)
+  const dataset = target?.body?.dataset
+  if (dataset === undefined || dataset === null) return
+  if (enabled) dataset[FULLSCREEN_ATTR] = ''
+  else delete dataset[FULLSCREEN_ATTR]
+}
+
+/**
+ * Take the primary+P (⌘P / Ctrl+P) gesture away from the Files command.
+ *
+ * DSH's shortcut registry refuses a second command bound to a reserved
+ * combination, so the takeover is a capture-phase listener: it runs before the
+ * registry's own handler and stops the event there. Only the plain primary+P
+ * combination is taken; anything else stays with DSH or reaches yazi.
+ *
+ * @param win Window-like owner of the gesture.
+ * @param onTaken Called when the gesture is claimed.
+ * @returns Disposer removing the listener.
+ */
+function installShortcutTakeover(win, onTaken) {
+  const handler = (event) => {
+    if (event === null || typeof event !== 'object') return
+    const key = event.key
+    if (key !== 'p' && key !== 'P') return
+    if (event.metaKey !== true && event.ctrlKey !== true) return
+    if (event.altKey === true || event.shiftKey === true) return
+    event.preventDefault?.()
+    event.stopPropagation?.()
+    onTaken?.()
+  }
+  win.addEventListener('keydown', handler, true)
+  return () => win.removeEventListener('keydown', handler, true)
 }
 
 /** Inject a stylesheet once, replacing an older copy of the same id. */
