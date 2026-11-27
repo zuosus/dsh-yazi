@@ -1,6 +1,18 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-021 2026-11-27 ⌘P 接管改为页面级安装 + 按键时读开关
+
+原实现把监听装在 `YaziView` 的 effect 里，且依赖 `options.takeoverShortcut`
+触发重装。只要挂载那一刻设置文档还没到（或订阅没触发），监听就永远不会装上，
+⌘P 始终落在 DSH 的「文件」上。现在：
+- 监听在 `apply` 里一次性安装（页面级，与组件生命周期无关）；
+- 每次按键实时读 `readPanelOptions(form)`，并用 `panelFocus.current` 判断
+  Yazi 视图是否正显示；
+- 两个条件都满足才 preventDefault + stopPropagation，其余情况完全不干预。
+DSH 自己的 keydown 挂在 window 冒泡阶段，本监听在 window 捕获阶段，因此先执行。
+
+
 ## DEC-020 2026-11-27 声明 Config 不会自动生成表单，必须注册 plugins.bundle.config
 
 上一轮只加了 `export const Config`，详情页依然空白。原因是插件管理器的自动表单

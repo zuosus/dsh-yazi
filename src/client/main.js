@@ -69,12 +69,15 @@ window.__ModuleLoader__.load({
         return () => applyFullScreen(document, false)
       }, [options.fullScreen])
 
-      // Shortcut takeover: claim primary+P only while this view is mounted,
-      // which is exactly while the Yazi tab is the visible one.
+      // Announce this view as the visible panel for the page-level shortcut
+      // listener. Registering on mount is what makes "only while the Yazi tab is
+      // showing" true, without the listener itself depending on this effect.
       React.useEffect(() => {
-        if (options.takeoverShortcut !== true || typeof window === 'undefined') return undefined
-        return installShortcutTakeover(window, () => focusRef.current?.())
-      }, [options.takeoverShortcut])
+        panelFocus.current = () => focusRef.current?.()
+        return () => {
+          if (panelFocus.current !== null) panelFocus.current = null
+        }
+      }, [])
 
       React.useEffect(() => {
         const stage = stageRef.current
@@ -256,6 +259,16 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
+
+        // Page-level so the gesture works regardless of which component mounted
+        // last; the switch is read live on every keypress.
+        if (typeof window !== 'undefined') {
+          ctx.effect(() => installPanelShortcut(window, {
+            isEnabled: () => readPanelOptions(form).takeoverShortcut,
+            isVisible: () => panelFocus.current !== null,
+            focus: () => panelFocus.current?.(),
+          }), 'yazi: primary+P takeover')
+        }
         const t = makeT(ctx.locale.bind(NS))
         // Settings document for this entry; the id is the Loader row's id, which
         // is the namespace `configForms` serves the row's Config under.

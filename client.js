@@ -75,6 +75,13 @@ const NS = 'yazi'
  * document under this namespace, which is how the panel reads its settings.
  */
 const ENTRY_ID = 'dsh-yazi'
+/**
+ * Focus action of the mounted Yazi view, or null when it is not showing.
+ * The page-level shortcut listener reads this instead of depending on the
+ * view's own lifecycle to install anything.
+ */
+const panelFocus = { current: null }
+
 /** Package name; `plugins.bundle.config` and the detail page key off it. */
 const PACKAGE_NAME = 'dsh-yazi'
 
@@ -117,8 +124,11 @@ const CSS = [
   'border-radius:6px;cursor:pointer}',
   '.dshyz-btn:hover{background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04))}',
   '.dshyz-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4c8dff);outline-offset:1px}',
-  '.dshyz-stage{flex:1;min-height:0;position:relative}',
-  '.dshyz-term{position:absolute;inset:0;padding:6px 8px;box-sizing:border-box}',
+  '.dshyz-stage{flex:1;min-height:0;position:relative;padding:4px 6px;box-sizing:border-box}',
+  // No padding on the terminal itself: FitAddon measures this element, and a
+  // padding here made the computed rows overflow by a fraction of a row, which
+  // clipped the bottom line in half.
+  '.dshyz-term{position:absolute;inset:0}',
   '.dshyz-term .xterm{height:100%}',
   '.dshyz-overlay{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;',
   'align-items:center;justify-content:center;text-align:center;padding:24px;',
@@ -130,12 +140,12 @@ const CSS = [
   // back) and drops the composer column, letting the terminal take the area.
   'body[data-dsh-yazi-fullscreen] [data-composer-seat]{display:none!important}',
   'body[data-dsh-yazi-fullscreen] [data-conversation-region="composer"]{display:none!important}',
-  '.dshyz-cfg{display:flex;flex-direction:column;gap:10px;padding:12px 14px;box-sizing:border-box;',
+  '.dshyz-cfg{display:flex;flex-direction:column;gap:10px;padding:12px 14px 16px;box-sizing:border-box;',
   'color:var(--dsw-alias-label-primary,#1a1a1a);font-family:var(--dsw-font-family,system-ui,sans-serif)}',
   '.dshyz-cfg-row{display:flex;gap:8px;align-items:flex-start}',
   '.dshyz-cfg-row input{margin:2px 0 0;flex:none}',
   '.dshyz-cfg-label{font-size:13px;line-height:1.4;cursor:pointer}',
-  '.dshyz-cfg-hint{font-size:11px;line-height:1.5;opacity:.65;margin-top:2px}',
+  '.dshyz-cfg-hint{font-size:11px;line-height:1.6;opacity:.65;margin-top:2px;padding-bottom:2px}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -358,6 +368,35 @@ function installShortcutTakeover(win, onTaken) {
     event.preventDefault?.()
     event.stopPropagation?.()
     onTaken?.()
+  }
+  win.addEventListener('keydown', handler, true)
+  return () => win.removeEventListener('keydown', handler, true)
+}
+
+/**
+ * Claim primary+P for the panel while its switch is on and its tab is mounted.
+ *
+ * The switch and the visibility are read on every keypress through `live`
+ * rather than captured at install time: a React effect that re-installs the
+ * listener can miss the case where the settings document arrives after mount,
+ * which left the gesture permanently with DSH. Installing once at plugin start
+ * removes that ordering dependency entirely.
+ *
+ * @param win Window-like owner of the gesture.
+ * @param live Read-only predicates and the focus action for the mounted panel.
+ * @returns Disposer removing the listener.
+ */
+function installPanelShortcut(win, live) {
+  let claimed = { key: 'p', metaKey: true, altKey: false, shiftKey: false }
+  const handler = (event) => {
+    if (event === null || typeof event !== 'object') return
+    if (event.key !== claimed.key && event.key !== claimed.key.toUpperCase()) return
+    if (event.metaKey !== true && event.ctrlKey !== true) return
+    if (event.altKey === true || event.shiftKey === true) return
+    if (live?.isEnabled?.() !== true || live?.isVisible?.() !== true) return
+    event.preventDefault?.()
+    event.stopPropagation?.()
+    live?.focus?.()
   }
   win.addEventListener('keydown', handler, true)
   return () => win.removeEventListener('keydown', handler, true)
@@ -693,12 +732,15 @@ window.__ModuleLoader__.load({
         return () => applyFullScreen(document, false)
       }, [options.fullScreen])
 
-      // Shortcut takeover: claim primary+P only while this view is mounted,
-      // which is exactly while the Yazi tab is the visible one.
+      // Announce this view as the visible panel for the page-level shortcut
+      // listener. Registering on mount is what makes "only while the Yazi tab is
+      // showing" true, without the listener itself depending on this effect.
       React.useEffect(() => {
-        if (options.takeoverShortcut !== true || typeof window === 'undefined') return undefined
-        return installShortcutTakeover(window, () => focusRef.current?.())
-      }, [options.takeoverShortcut])
+        panelFocus.current = () => focusRef.current?.()
+        return () => {
+          if (panelFocus.current !== null) panelFocus.current = null
+        }
+      }, [])
 
       React.useEffect(() => {
         const stage = stageRef.current
@@ -880,6 +922,16 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
+
+        // Page-level so the gesture works regardless of which component mounted
+        // last; the switch is read live on every keypress.
+        if (typeof window !== 'undefined') {
+          ctx.effect(() => installPanelShortcut(window, {
+            isEnabled: () => readPanelOptions(form).takeoverShortcut,
+            isVisible: () => panelFocus.current !== null,
+            focus: () => panelFocus.current?.(),
+          }), 'yazi: primary+P takeover')
+        }
         const t = makeT(ctx.locale.bind(NS))
         // Settings document for this entry; the id is the Loader row's id, which
         // is the namespace `configForms` serves the row's Config under.

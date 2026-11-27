@@ -501,3 +501,64 @@ test('toggling a switch writes the field through configForms', () => {
     { field: 'fullScreen', value: true },
   ])
 })
+
+test('the takeover reads the switch at keypress time, not at mount time', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = {
+    addEventListener: (type, fn) => listeners.push({ type, fn }),
+    removeEventListener: () => {},
+  }
+  let focused = 0
+  let enabled = false
+  const live = {
+    isEnabled: () => enabled,
+    isVisible: () => true,
+    focus: () => { focused += 1 },
+  }
+  context.installPanelShortcut(win, live)
+  assert.equal(listeners.length, 1)
+
+  const fire = () => {
+    let prevented = 0
+    listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+      preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
+    return prevented
+  }
+  // Switch off: DSH keeps the gesture.
+  assert.equal(fire(), 0)
+  assert.equal(focused, 0)
+  // Switch on: the panel claims it without re-installing anything.
+  enabled = true
+  assert.equal(fire(), 1)
+  assert.equal(focused, 1)
+})
+
+test('the takeover leaves the gesture alone when the Yazi tab is not visible', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  let focused = 0
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => false,
+    focus: () => { focused += 1 },
+  })
+  let prevented = 0
+  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
+  assert.equal(prevented, 0)
+  assert.equal(focused, 0)
+})
+
+test('the terminal is measured without padding so no row is clipped', () => {
+  const { plugin, context } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  const css = context.document._head.find((element) => element.id === 'dsh-yazi-styles').textContent
+  // FitAddon measures the terminal element itself; padding there made the
+  // computed rows overflow and cut the bottom line in half.
+  assert.match(css, /\.dshyz-term\{position:absolute;inset:0\}/)
+  assert.equal(/\.dshyz-term\{[^}]*padding/.test(css), false)
+  assert.match(css, /\.dshyz-stage\{[^}]*padding/)
+})

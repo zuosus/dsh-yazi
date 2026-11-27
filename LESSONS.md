@@ -1,6 +1,13 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-018 2026-11-27 终端的父元素不要留 padding
+
+xterm 的 FitAddon 用**父元素**的 computed 高度算 rows；在父元素上加 padding
+会让内容盒比测得的小，算出的 rows 多出不到一行，最后一行被裁成一半。把 padding
+移到外层 stage，term 用 `inset:0` 铺满且自身无 padding，行数就正好。
+
+
 ## LES-017 2026-11-27 「有 schema 却没界面」先查渲染槽位
 
 `cordis_inspect Config.listConfigs` 报 `status: schema` 只证明 schema 能被投影，
