@@ -58,6 +58,25 @@ browser / desktop page              Host (this package)
 | `idleMinutes` | `30` | Reclaim an unattached PTY after this long; `0` disables |
 | `maxSessions` | `8` | Cap on live PTYs; the least recently used unattached one is evicted |
 | `editor` | unset | Value exported as `EDITOR` inside yazi |
+| `telemetryLevel` | `daily` | Anonymous install + DAU statistics: `daily` (on, default), `install` (first run only), `off` (never) |
+
+## Anonymous statistics (install + DAU)
+
+The detail page's **Yazi panel** section has an **Allow anonymous usage statistics**
+switch, **on by default**. Turning it off writes `telemetryLevel: off` and stops
+all reporting: no state file is read or created and no request is made.
+
+When on, the Host fires one anonymous report per local day (`Asia/Shanghai`)
+to the same collector `dsh-decision-engine` uses (`https://dsh.zuos.us/api/e`):
+
+- the first run sends an `install` event; later days send a `heartbeat` event
+  that counts as one daily active user;
+- payload contains only a random UUIDv4 install id, plugin version, OS, CPU
+  architecture and the event kind. **No paths, file names, session content or
+  API keys** are sent;
+- the state file is `<DSH_HOME>/plugins/dsh-yazi/analytics.json` (delete it to
+  start with a fresh anonymous id). A day is counted at most once; failures
+  never block the plugin.
 
 ## Requirements and limits
 

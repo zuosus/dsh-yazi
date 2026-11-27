@@ -227,18 +227,18 @@ window.__ModuleLoader__.load({
       const writable = state.status !== 'unavailable' && state.writable !== false
       const options = readPanelOptions(form)
 
-      const switchRow = (field, labelKey, hintKey) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
+      const switchRow = (field, labelKey, hintKey, read, write) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
         h('input', {
           key: 'input',
           id: 'dshyz-cfg-' + field,
           type: 'checkbox',
-          checked: options[field] === true,
+          checked: (read ? read(options[field]) : options[field]) === true,
           disabled: !writable,
           onChange: (event) => {
             const next = event?.target?.checked === true
             // Optimistic local echo: the Host mirror confirms shortly after.
             setState((previous) => ({ ...previous }))
-            void form?.set?.(field, next)
+            void form?.set?.(field, write ? write(next) : next)
           },
         }),
         h('label', { key: 'label', className: 'dshyz-cfg-label', htmlFor: 'dshyz-cfg-' + field }, [
@@ -252,6 +252,16 @@ window.__ModuleLoader__.load({
         writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
         switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
         switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
+        // Anonymous statistics is a level, not a boolean: the checkbox maps
+        // daily(consented) <-> off. `install` remains a supported level but is
+        // intentionally not offered in the detail-page UI.
+        switchRow(
+          'telemetryLevel',
+          'settings.telemetry',
+          'settings.telemetryHint',
+          (level) => level !== 'off',
+          (checked) => (checked ? 'daily' : 'off'),
+        ),
       ])
     }
 

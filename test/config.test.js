@@ -130,6 +130,22 @@ test('non-boolean panel-behavior values fall back to off', () => {
   assert.equal(config.fullScreen, false)
 })
 
+test('normalizeConfig defaults anonymous statistics to on', () => {
+  const config = normalizeConfig()
+  assert.equal(config.telemetryLevel, 'daily')
+})
+
+test('normalizeConfig honours an explicit telemetry level', () => {
+  assert.equal(normalizeConfig({ telemetryLevel: 'off' }).telemetryLevel, 'off')
+  assert.equal(normalizeConfig({ telemetryLevel: 'install' }).telemetryLevel, 'install')
+  assert.equal(normalizeConfig({ telemetryLevel: 'daily' }).telemetryLevel, 'daily')
+})
+
+test('normalizeConfig falls back to daily for an invalid telemetry level', () => {
+  assert.equal(normalizeConfig({ telemetryLevel: 'nonsense' }).telemetryLevel, 'daily')
+  assert.equal(normalizeConfig({ telemetryLevel: 42 }).telemetryLevel, 'daily')
+})
+
 test('the plugin declares a Config schema so the settings page can render it', async () => {
   const mod = await import('../index.js')
   // A Schemastery schema is a callable object carrying the Standard Schema face.
@@ -142,9 +158,13 @@ test('the plugin declares a Config schema so the settings page can render it', a
   // wrapper the schema produces.
   assert.equal(result.value.takeoverShortcut.get(), false)
   assert.equal(result.value.fullScreen.get(), false)
+  assert.equal(result.value.telemetryLevel.get(), 'daily',
+    'anonymous statistics must default to on (daily)')
   assert.equal(result.value.yaziPath, 'yazi')
 
-  const on = mod.Config['~standard'].validate({ takeoverShortcut: true, fullScreen: true })
+  const on = mod.Config['~standard'].validate({ takeoverShortcut: true, fullScreen: true, telemetryLevel: 'off' })
   assert.equal(on.value.takeoverShortcut.get(), true)
   assert.equal(on.value.fullScreen.get(), true)
+  assert.equal(on.value.telemetryLevel.get(), 'off',
+    'the consent switch must be able to turn statistics off')
 })

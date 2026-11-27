@@ -341,15 +341,33 @@ test('an out-of-range terminal font size is clamped', () => {
 
 test('panel options default to off when no settings document is served', () => {
   const context = loadAssets({})
-  assert.deepEqual({ ...context.readPanelOptions(undefined) }, { takeoverShortcut: false, fullScreen: false })
+  assert.deepEqual({ ...context.readPanelOptions(undefined) }, {
+    takeoverShortcut: false, fullScreen: false, telemetryLevel: 'off',
+  })
+})
+
+test('panel options read the telemetry level from the settings document', () => {
+  const context = loadAssets({})
+  const form = { getSnapshot: () => ({ value: { telemetryLevel: 'off' } }) }
+  assert.equal(context.readPanelOptions(form).telemetryLevel, 'off')
+  const partial = { getSnapshot: () => ({ value: { fullScreen: true } }) }
+  // No served level means no consent: the client never assumes a default that
+  // the Host has not confirmed — the Host owns the default-on decision.
+  assert.equal(context.readPanelOptions(partial).telemetryLevel, 'off')
+  const wrapped = { getSnapshot: () => ({ value: { telemetryLevel: { get: () => 'daily' } } }) }
+  assert.equal(context.readPanelOptions(wrapped).telemetryLevel, 'daily')
 })
 
 test('panel options follow the settings document', () => {
   const context = loadAssets({})
   const form = { getSnapshot: () => ({ value: { takeoverShortcut: true, fullScreen: true } }) }
-  assert.deepEqual({ ...context.readPanelOptions(form) }, { takeoverShortcut: true, fullScreen: true })
+  assert.deepEqual({ ...context.readPanelOptions(form) }, {
+    takeoverShortcut: true, fullScreen: true, telemetryLevel: 'off',
+  })
   const partial = { getSnapshot: () => ({ value: { fullScreen: true } }) }
-  assert.deepEqual({ ...context.readPanelOptions(partial) }, { takeoverShortcut: false, fullScreen: true })
+  assert.deepEqual({ ...context.readPanelOptions(partial) }, {
+    takeoverShortcut: false, fullScreen: true, telemetryLevel: 'off',
+  })
 })
 
 test('full screen marks the body and clears the mark when disabled', () => {
@@ -391,7 +409,9 @@ test('the view reads its switches from the dsh-yazi settings document', () => {
 test('a volatile-wrapped switch still reads as on', () => {
   const context = loadAssets({})
   const form = { getSnapshot: () => ({ value: { takeoverShortcut: { get: () => true }, fullScreen: false } }) }
-  assert.deepEqual({ ...context.readPanelOptions(form) }, { takeoverShortcut: true, fullScreen: false })
+  assert.deepEqual({ ...context.readPanelOptions(form) }, {
+    takeoverShortcut: true, fullScreen: false, telemetryLevel: 'off',
+  })
 })
 
 test('the plugin detail page gets a config section at the package key', () => {
@@ -436,7 +456,7 @@ test('the settings card renders both switches from the served document', () => {
   // Labels come from the dictionary, never raw keys.
   assert.ok(texts.some((text) => /⌘Y|Ctrl\+Y/.test(text)), 'shortcut switch must be labelled with the new key')
   assert.ok(texts.some((text) => /会话区域|session area/i.test(text)), 'full-screen switch must be labelled')
-  assert.equal(inputs.length, 2)
+  assert.equal(inputs.length, 3)
   assert.equal(inputs[0].props.checked, true)
   assert.equal(inputs[1].props.checked, false)
   // No shortcut-conflict copy: the gesture is ours, so nothing has to be
@@ -444,6 +464,64 @@ test('the settings card renders both switches from the served document', () => {
   assert.equal(texts.some((text) => /快捷键|Shortcuts/i.test(text)), false)
   assert.equal(texts.some((text) => /清除|clear/i.test(text)), false)
   assert.equal(texts.some((text) => /工作区文件|Workspace Files/i.test(text)), false)
+})
+
+test('the settings card shows a default-on anonymous statistics consent switch', () => {
+  const { plugin, context } = loadPlugin()
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [],
+    configValue: { takeoverShortcut: false, fullScreen: false, telemetryLevel: 'daily' },
+  }
+  plugin.apply(fakeCtx(bag))
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  const wrapper = card.component({ view: 'page' })
+  const rendered = wrapper.type(wrapper.props)
+  const texts = []
+  const inputs = []
+  const walk = (node) => {
+    if (node === null || node === undefined) return
+    if (typeof node === 'string') { texts.push(node); return }
+    if (typeof node !== 'object') return
+    if (node.type === 'input') inputs.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    else walk(node.children)
+  }
+  walk(rendered)
+  assert.equal(inputs.length, 3, 'must render the consent switch beside the two panel switches')
+  const consent = inputs.find((node) => node.props.id === 'dshyz-cfg-telemetryLevel')
+  assert.ok(consent, 'consent switch must have a stable locator')
+  assert.equal(consent.props.checked, true, 'anonymous statistics must be on by default')
+
+  // Both dictionaries must carry a real consent label and a privacy hint,
+  // never a raw key such as "settings.telemetry".
+  const dicts = bag.locales[0].dict
+  for (const id of ['zh', 'en']) {
+    assert.match(dicts[id]['settings.telemetry'], /匿名|anonymous/i)
+    assert.match(dicts[id]['settings.telemetryHint'], /安装|install/i)
+    assert.doesNotMatch(dicts[id]['settings.telemetryHint'], /^settings\./)
+  }
+})
+
+test('toggling the consent switch writes telemetryLevel through configForms', () => {
+  const { plugin } = loadPlugin()
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [], writes: [],
+    configValue: { takeoverShortcut: false, fullScreen: false, telemetryLevel: 'daily' },
+  }
+  plugin.apply(fakeCtx(bag))
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  const rendered = card.component({ view: 'page' }).type(card.component({ view: 'page' }).props)
+  const inputs = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (node.type === 'input') inputs.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    else walk(node.children)
+  }
+  walk(rendered)
+  const consent = inputs.find((node) => node.props.id === 'dshyz-cfg-telemetryLevel')
+  consent.props.onChange({ target: { checked: false } })
+  assert.deepEqual(bag.writes, [{ field: 'telemetryLevel', value: 'off' }])
 })
 
 test('toggling a switch writes the field through configForms', () => {
@@ -466,9 +544,11 @@ test('toggling a switch writes the field through configForms', () => {
   walk(rendered)
   inputs[0].props.onChange({ target: { checked: true } })
   inputs[1].props.onChange({ target: { checked: true } })
+  inputs[2].props.onChange({ target: { checked: true } })
   assert.deepEqual(bag.writes, [
     { field: 'takeoverShortcut', value: true },
     { field: 'fullScreen', value: true },
+    { field: 'telemetryLevel', value: 'daily' },
   ])
 })
 

@@ -1,6 +1,14 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-020 2026-11-27 Schemastery 这个版本没有 z.literal，枚举要用 z.const
+
+照现代 schema 库的直觉写 `z.union([z.literal('off'), ...])`，运行期直接 `TypeError: z.literal is not a function`，整个 Host 模块加载失败、所有测试一次性红掉。该版本（`schemastery 3.19.0`）的枚举常量叫 `z.const('off')`。另外 `Schema['~standard'].validate()` 要传**整个字段对象**（`{ telemetryLevel: 'off' }`），不能把单个值传进去——单独调用 `z.string().validate({})` 会误报 "expected string but got {}"，让人以为 schema 写错了。
+
+## LES-021 2026-11-27 默认开的同意开关，浏览器端不能自己假设"开"
+
+匿名统计默认开启这件事必须由 Host 的 Config 决定并下发。浏览器 `readPanelOptions()` 在文档未到达时一律读成 `off`：如果客户端自作主张把缺省显示成"同意"，就会出现 UI 说同意、Host 实际没发（或反过来）的错配。默认值的唯一真源是 `cordis.patch.yml` + `Config` schema。
+
 ## LES-019 2026-11-27 const 的 TDZ 错误只在真正执行时暴露
 
 把一段用到 `t` 的代码插到 `const t = makeT(...)` 之前，模块加载不报错、

@@ -53,6 +53,21 @@
 | `idleMinutes` | `30` | 无附着连接的 PTY 闲置多久后回收；`0` 表示禁用 |
 | `maxSessions` | `8` | 存活 PTY 数量上限；淘汰最久未使用的未附着会话 |
 | `editor` | 未设置 | 在 yazi 内导出为 `EDITOR` 的值 |
+| `telemetryLevel` | `daily` | 匿名安装 + DAU 统计：`daily`（开，默认）、`install`（仅首次）、`off`（永不） |
+
+## 匿名统计（安装量 + DAU）
+
+插件详情页的 **Yazi 面板** 区域有一个 **允许匿名统计** 开关，**默认开启**。
+关闭会写入 `telemetryLevel: off`，并彻底停止上报：不读、不建状态文件，也不发任何请求。
+
+开启时，Host 每当地日（`Asia/Shanghai`）向 dsh-decision-engine 相同的采集端
+`https://dsh.zuos.us/api/e` 上报一次：
+
+- 首次运行发送 `install` 事件；之后每天发送一次 `heartbeat`，即一个日活；
+- 上报内容只有随机 UUIDv4 安装 id、插件版本、系统与 CPU 架构以及事件种类。
+  **不包含**任何路径、文件名、会话内容或 API key；
+- 状态文件为 `<DSH_HOME>/plugins/dsh-yazi/analytics.json`（删除它即可换一个新的匿名 id）。
+  每个当地日最多计一次；任何失败都不会影响插件运行。
 
 ## 要求与限制
 

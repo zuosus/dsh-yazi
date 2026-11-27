@@ -172,6 +172,8 @@ const EN = {
   'settings.takeoverShortcutHint': 'Opens yazi from any tab. Once yazi is showing, the same key returns focus to the file manager.',
   'settings.fullScreen': 'Let yazi fill the session area',
   'settings.fullScreenHint': 'Hides the composer and other editing elements. The tab row stays so you can switch back.',
+  'settings.telemetry': 'Allow anonymous usage statistics',
+  'settings.telemetryHint': 'On by default. Sends one anonymous install event and at most one daily active event per day (random install id, plugin version, OS and CPU architecture only). No paths, file names or session content. Turn off to stop all reporting.',
   'settings.unavailable': 'These options are unavailable in this profile.',
 }
 
@@ -195,6 +197,8 @@ const ZH = {
   'settings.takeoverShortcutHint': '在任意标签下按该快捷键都会切到 yazi；已在 yazi 时则把焦点交回文件管理器。',
   'settings.fullScreen': '让 yazi 占满会话区域',
   'settings.fullScreenHint': '隐藏输入框等编辑元素；标签栏保留，方便切回对话。',
+  'settings.telemetry': '允许匿名统计',
+  'settings.telemetryHint': '默认开启。仅上报一次匿名安装事件和每天至多一次的活跃事件（只有随机安装 id、插件版本、系统与 CPU 架构），不包含任何路径、文件名或会话内容。关闭后不再进行任何上报。',
   'settings.unavailable': '当前配置不支持修改这些选项。',
 }
 
@@ -306,7 +310,7 @@ const FULLSCREEN_ATTR = 'dshYaziFullscreen'
  * DSH's own shortcuts and layout.
  *
  * @param form configForms handle, or undefined.
- * @returns {{ takeoverShortcut: boolean, fullScreen: boolean }}
+ * @returns {{ takeoverShortcut: boolean, fullScreen: boolean, telemetryLevel: string }}
  */
 function readPanelOptions(form) {
   let value = {}
@@ -317,19 +321,24 @@ function readPanelOptions(form) {
   }
   // A served document normally carries plain literals, but a volatile field
   // can arrive wrapped; accept both shapes so a switch never reads as off.
-  const on = (raw) => {
+  const unwrap = (raw) => {
     if (raw !== null && typeof raw === 'object' && typeof raw.get === 'function') {
       try {
-        return raw.get() === true
+        return raw.get()
       } catch {
-        return false
+        return undefined
       }
     }
-    return raw === true
+    return raw
   }
+  const on = (raw) => unwrap(raw) === true
+  const level = unwrap(value?.telemetryLevel)
   return {
     takeoverShortcut: on(value?.takeoverShortcut),
     fullScreen: on(value?.fullScreen),
+    // Without a served level, treat consent as absent. The Host owns the
+    // default-on decision; the client must never assume it in the UI.
+    telemetryLevel: level === 'off' || level === 'install' || level === 'daily' ? level : 'off',
   }
 }
 
@@ -972,18 +981,18 @@ window.__ModuleLoader__.load({
       const writable = state.status !== 'unavailable' && state.writable !== false
       const options = readPanelOptions(form)
 
-      const switchRow = (field, labelKey, hintKey) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
+      const switchRow = (field, labelKey, hintKey, read, write) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
         h('input', {
           key: 'input',
           id: 'dshyz-cfg-' + field,
           type: 'checkbox',
-          checked: options[field] === true,
+          checked: (read ? read(options[field]) : options[field]) === true,
           disabled: !writable,
           onChange: (event) => {
             const next = event?.target?.checked === true
             // Optimistic local echo: the Host mirror confirms shortly after.
             setState((previous) => ({ ...previous }))
-            void form?.set?.(field, next)
+            void form?.set?.(field, write ? write(next) : next)
           },
         }),
         h('label', { key: 'label', className: 'dshyz-cfg-label', htmlFor: 'dshyz-cfg-' + field }, [
@@ -997,6 +1006,16 @@ window.__ModuleLoader__.load({
         writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
         switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
         switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
+        // Anonymous statistics is a level, not a boolean: the checkbox maps
+        // daily(consented) <-> off. `install` remains a supported level but is
+        // intentionally not offered in the detail-page UI.
+        switchRow(
+          'telemetryLevel',
+          'settings.telemetry',
+          'settings.telemetryHint',
+          (level) => level !== 'off',
+          (checked) => (checked ? 'daily' : 'off'),
+        ),
       ])
     }
 

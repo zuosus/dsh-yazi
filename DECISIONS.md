@@ -1,6 +1,19 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-026 2026-11-27 增加匿名安装 + DAU 统计，详情页默认开启的同意开关
+
+用户要求：增加插件安装和 DAU 统计；详情页增加统计选项，默认打开，由用户选择是否同意匿名统计；上报服务端地址与 ../dsh-decision-engine 相同。
+
+- **复用协议而非另起炉灶**：采集端就是 decision-engine 的 `https://dsh.zuos.us/api/e`，上报体用同一套短键（`v/p/id/k/ver/os/arch/host/day`），`p` 固定为 `dsh-yazi`。服务端按 `p` 分插件统计，因此不新建表、不改协议版本。上报内容只有随机 UUIDv4 安装 id、版本、平台、架构、事件种类（install / heartbeat）；**不含**路径、文件名、会话内容、API key。
+- **为什么用 `telemetryLevel` 三档而不是一个布尔**：直接照搬 decision-engine 的 `off/install/daily` 模型。`install` 档会让 DAU 恒为 0（已装用户第二天起不再上报），所以**默认 `daily`**——它同时覆盖首次安装事件和每当地日一次的活跃心跳。详情页只暴露一个勾选框：`daily` = 同意（默认勾选），`off` = 拒绝；`install` 仍是合法档位但不在 UI 暴露，避免用户选到让 DAU 失效的档。
+- **默认开 ≠ 强制开**：`cordis.patch.yml` 与 Schemastery `Config` 都写 `daily` 默认值；用户显式写 `off` 时压过默认。`off` 是硬承诺：不读状态文件、不建目录、不发任何请求（`startTelemetry` 在构造 reporter 之前就短路）。
+- **状态文件与节流**：`<DSH_HOME>/plugins/dsh-yazi/analytics.json`，与 decision-engine / pocket-kit 同目录约定。按 `Asia/Shanghai` 固定 +8 算日（中国无夏令时），`lastAttemptDay` 保证每当地日最多一次；损坏状态退化为全新安装而不是永远不报；连续 30 次失败后 `degraded` 彻底降级；先落盘状态再发请求，避免同日重复发。
+- **绝不阻塞插件**：`apply()` 里 `void startTelemetry(...)`；`TelemetryReporter.start()` 吞掉所有异常（最多一条 warn），超时 5 秒，统计故障不会变成终端故障。
+- **客户端不擅自默认**：`readPanelOptions()` 在没有服务端下发的 level 时读成 `off`，"默认开"由 Host 的 Config 决定——浏览器端不能替用户假设同意。
+- **纯函数与副作用分离**：`src/host/telemetry.js` 把日期、状态、是否该发、上报体做成纯函数，副作用集中在 `TelemetryReporter`，注入 `dir/fetchImpl/clock`。测试完全不碰真实网络；新增 20 条用例（15 纯模块 + 5 startTelemetry），连同 config/client 共 169 条全绿。
+- 版本 0.2.1 → 0.3.0（新功能）。
+
 ## DEC-025 2026-11-27 快捷键由 ⌘P 改为 ⌘Y，并删掉快捷键冲突的提示
 
 用户要求把插件快捷键从 ⌘P 换成 ⌘Y，同时删除所有与快捷键冲突相关的文字。

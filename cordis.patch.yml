@@ -12,3 +12,6 @@
         # Panel behaviour, surfaced on this plugin's settings page.
         takeoverShortcut: false
         fullScreen: false
+        # Anonymous install + DAU statistics. Default on; detail-page switch
+        # can set this to off for a complete no-op (no state file, no request).
+        telemetryLevel: daily
