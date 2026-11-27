@@ -1,7 +1,7 @@
 {
   "name": "dsh-yazi",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
+  "private": false,
   "description": "Adds a Yazi tab to the navigation bar that runs the local yazi file manager in a real PTY inside the main panel.",
   "type": "module",
   "main": "index.js",
