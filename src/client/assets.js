@@ -82,6 +82,9 @@ const CSS = [
   '.dshyz-cfg-row input{margin:2px 0 0;flex:none}',
   '.dshyz-cfg-label{font-size:13px;line-height:1.4;cursor:pointer}',
   '.dshyz-cfg-hint{font-size:11px;line-height:1.6;opacity:.65;margin-top:2px;padding-bottom:2px}',
+  '.dshyz-cfg-note{font-size:11px;line-height:1.6;margin-top:4px;padding:6px 8px;border-radius:6px;',
+  'color:var(--dsw-alias-label-secondary,#555);background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.03));',
+  'border-left:2px solid var(--dsw-alias-state-warn-primary,#e67700)}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -106,6 +109,7 @@ const EN = {
   'settings.title': 'Yazi panel',
   'settings.takeoverShortcut': 'Use ⌘P / Ctrl+P for yazi',
   'settings.takeoverShortcutHint': 'This shortcut opens yazi from any tab instead of the Files panel. Once yazi is showing, it returns focus to the file manager.',
+  'settings.takeoverShortcutNote': 'If DSH binds the same key, DSH wins: clear the binding for Workspace Files in Settings → Shortcuts first, otherwise this switch has no effect.',
   'settings.fullScreen': 'Let yazi fill the session area',
   'settings.fullScreenHint': 'Hides the composer and other editing elements. The tab row stays so you can switch back.',
   'settings.unavailable': 'These options are unavailable in this profile.',
@@ -129,6 +133,7 @@ const ZH = {
   'settings.title': 'Yazi 面板',
   'settings.takeoverShortcut': '用 ⌘P / Ctrl+P 打开 yazi',
   'settings.takeoverShortcutHint': '在任意标签下按该快捷键都会切到 yazi，而不是打开「文件」面板；已在 yazi 时则把焦点交回文件管理器。',
+  'settings.takeoverShortcutNote': '如果 DSH 也绑定了同一个键，DSH 优先：请先在「设置 → 快捷键」里清除「工作区文件」的绑定，否则这个开关不会生效。',
   'settings.fullScreen': '让 yazi 占满会话区域',
   'settings.fullScreenHint': '隐藏输入框等编辑元素；标签栏保留，方便切回对话。',
   'settings.unavailable': '当前配置不支持修改这些选项。',

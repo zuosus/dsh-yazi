@@ -635,3 +635,29 @@ test('the shortcut opens the panel from any tab, not only while it is showing', 
     preventDefault: () => {}, stopPropagation: () => {} })
   assert.equal(focused, 1)
 })
+
+test('the shortcut switch explains that DSH own binding must be cleared', () => {
+  const { plugin } = loadPlugin()
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [],
+    configValue: { takeoverShortcut: false, fullScreen: false },
+  }
+  plugin.apply(fakeCtx(bag))
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  const wrapper = card.component({ view: 'page' })
+  const rendered = wrapper.type(wrapper.props)
+  const texts = []
+  const walk = (node) => {
+    if (node === null || node === undefined) return
+    if (typeof node === 'string') { texts.push(node); return }
+    if (typeof node !== 'object') return
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    else walk(node.children)
+  }
+  walk(rendered)
+  const note = texts.find((text) => /快捷键|Shortcuts/i.test(text) && /清除|clear/i.test(text))
+  assert.ok(note, 'the switch must warn that DSH own binding wins')
+  // It must name the concrete thing to clear, not just say "conflicting".
+  assert.match(note, /工作区文件|Workspace Files/i)
+  assert.match(note, /清除|clear/i)
+})

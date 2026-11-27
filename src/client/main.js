@@ -251,6 +251,9 @@ window.__ModuleLoader__.load({
         h('div', { key: 'title', className: 'dshyz-cfg-label' }, t('settings.title')),
         writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
         switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
+        // Outside the switch label: this is a precondition the user must satisfy
+        // in another settings page, not part of toggling the switch.
+        h('div', { key: 'shortcut-note', className: 'dshyz-cfg-note' }, t('settings.takeoverShortcutNote')),
         switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
       ])
     }
