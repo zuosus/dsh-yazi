@@ -205,10 +205,12 @@ test('kill asks the host to terminate the PTY', () => {
   assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'kill' })
 })
 
-test('a close before the greeting is an error, after it a plain close', () => {
+test('a close before the greeting is an error carrying the close code', () => {
   const before = harness()
-  before.socket.onclose({ code: 1006 })
-  assert.deepEqual(before.events.at(-1), { type: 'error', kind: 'generic' })
+  before.socket.onclose({ code: 1006, reason: 'abnormal' })
+  assert.equal(before.events.at(-1).type, 'error')
+  assert.equal(before.events.at(-1).kind, 'generic')
+  assert.match(before.events.at(-1).detail, /1006/)
 
   const after = harness()
   after.socket.onmessage({ data: JSON.stringify({ t: 'hello', cwd: '/w', source: 'session' }) })
@@ -216,10 +218,12 @@ test('a close before the greeting is an error, after it a plain close', () => {
   assert.deepEqual(after.events.at(-1), { type: 'closed' })
 })
 
-test('a socket error before the greeting reports an error', () => {
+test('a socket error before the greeting reports an error with detail', () => {
   const { socket, events } = harness()
-  socket.onerror()
-  assert.deepEqual(events.at(-1), { type: 'error', kind: 'generic' })
+  socket.onerror({ message: 'connection refused' })
+  assert.equal(events.at(-1).type, 'error')
+  assert.equal(events.at(-1).kind, 'generic')
+  assert.match(events.at(-1).detail, /connection refused/)
 })
 
 test('dispose tears everything down once and ignores later events', () => {

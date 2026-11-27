@@ -136,14 +136,23 @@ function mountYaziTerminal(options) {
 
   socket.onclose = (event) => {
     if (disposed) return
-    // A close before the greeting means the route never started yazi.
-    if (!sawReady && event && event.code !== 1000) notify({ type: 'error', kind: 'generic' })
-    else notify({ type: 'closed' })
+    // A close before the greeting means the route never started yazi. Include
+    // the code/reason so the panel can show why (auth rejection, 1006, ...)
+    // instead of an unexplained "terminal unavailable".
+    if (!sawReady && event && event.code !== 1000) {
+      const parts = [`WebSocket closed before greeting (code ${event.code}`]
+      if (typeof event.reason === 'string' && event.reason !== '') parts.push(`, reason: ${event.reason}`)
+      parts.push(')')
+      notify({ type: 'error', kind: 'generic', detail: parts.join('') })
+    } else notify({ type: 'closed' })
   }
 
-  socket.onerror = () => {
+  socket.onerror = (event) => {
     if (disposed) return
-    if (!sawReady) notify({ type: 'error', kind: 'generic' })
+    if (!sawReady) {
+      const message = event && typeof event.message === 'string' ? event.message : ''
+      notify({ type: 'error', kind: 'generic', detail: message ? `WebSocket error: ${message}` : 'WebSocket error before greeting' })
+    }
   }
 
   const inputSubscription = term.onData((data) => send({ t: 'in', d: data }))
