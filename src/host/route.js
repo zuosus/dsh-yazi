@@ -83,9 +83,15 @@ export function registerYaziRoute(ctx, sessions, resolve) {
       // must be fed to the frame decoder like any other chunk.
       if (head && head.length > 0) socket.unshift(head)
 
-      const fail = (kind) => {
+      // Forward the real underlying reason alongside the coarse kind. The
+      // panel used to show only "generic", which hid the actual failure (bad
+      // cwd, PTY allocation error, missing binary, ...) from the user.
+      const fail = (kind, error) => {
+        const message = String(error?.message ?? error ?? '').trim()
+        const payload = { t: 'error', kind }
+        if (message !== '') payload.message = message
         try {
-          socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({ t: 'error', kind }), 'utf8')))
+          socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify(payload), 'utf8')))
           socket.end()
         } catch {
           socket.destroy?.()
@@ -96,7 +102,7 @@ export function registerYaziRoute(ctx, sessions, resolve) {
       try {
         resolved = await resolve(request)
       } catch (error) {
-        fail(error?.name === 'CwdError' ? 'no-directory' : 'generic')
+        fail(error?.name === 'CwdError' ? 'no-directory' : 'generic', error)
         return
       }
 
@@ -109,7 +115,7 @@ export function registerYaziRoute(ctx, sessions, resolve) {
       } catch (error) {
         const message = String(error?.message ?? error)
         const missing = /ENOENT|not found|ENOTFOUND|no such file/i.test(message)
-        fail(missing ? 'not-found' : 'generic')
+        fail(missing ? 'not-found' : 'generic', error)
         return
       }
 

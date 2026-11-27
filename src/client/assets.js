@@ -11,55 +11,79 @@ const SOCKET_PATH = '/dsh-yazi/pty'
 /** Marks this plugin's stylesheet so disposal can find it again. */
 const STYLE_ID = 'dsh-yazi-styles'
 
+// All colors come from live DSH alias tokens. These resolve correctly in both
+// the light and dark themes; hard-coded dark-surface fallbacks used to render
+// white text on a white background in the light theme.
 const CSS = [
   '.dshyz-root{display:flex;flex-direction:column;height:100%;min-height:0;',
-  'color:var(--dsw-alias-text-primary,#eee);box-sizing:border-box;',
-  'font-family:var(--dsw-font-sans,system-ui,sans-serif)}',
+  'color:var(--dsw-alias-label-primary,#1a1a1a);box-sizing:border-box;',
+  'background:var(--dsw-alias-bg-base,#fff);',
+  'font-family:var(--dsw-font-family,system-ui,sans-serif)}',
   '.dshyz-bar{display:flex;align-items:center;gap:8px;flex:none;',
-  'border-bottom:1px solid var(--dsw-alias-border-subtle,rgba(255,255,255,.1));',
+  'border-bottom:1px solid var(--dsw-alias-border-l1,rgba(0,0,0,.08));',
   'padding:6px 12px;font-size:12px;line-height:1.4}',
-  '.dshyz-dot{width:6px;height:6px;border-radius:50%;flex:none;background:#8a8a8a}',
-  '.dshyz-dot[data-state="live"]{background:#37b24d}',
-  '.dshyz-dot[data-state="connecting"]{background:#f59f00}',
-  '.dshyz-dot[data-state="error"]{background:#e03131}',
-  '.dshyz-cwd{font-family:var(--dsw-font-mono,ui-monospace,monospace);opacity:.85;',
+  '.dshyz-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-caption,#888)}',
+  '.dshyz-dot[data-state="live"]{background:var(--dsw-alias-state-success-primary,#2b8a3e)}',
+  '.dshyz-dot[data-state="connecting"]{background:var(--dsw-alias-state-warn-primary,#e67700)}',
+  '.dshyz-dot[data-state="error"]{background:var(--dsw-alias-state-error-primary,#c92a2a)}',
+  '.dshyz-cwd{font-family:var(--ds-font-family-code,ui-monospace,monospace);opacity:.85;',
   'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
   'direction:rtl;text-align:left;flex:1;min-width:0}',
-  '.dshyz-btn{flex:none;border:1px solid var(--dsw-alias-border-subtle,rgba(255,255,255,.16));',
-  'background:transparent;color:inherit;font:inherit;font-size:12px;padding:2px 8px;',
+  '.dshyz-btn{flex:none;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));',
+  'background:var(--dsw-alias-bg-layer-1,transparent);color:inherit;font:inherit;font-size:12px;padding:2px 8px;',
   'border-radius:6px;cursor:pointer}',
-  '.dshyz-btn:hover{background:var(--dsw-alias-bg-hover,rgba(255,255,255,.07))}',
-  '.dshyz-btn:focus-visible{outline:2px solid var(--dsw-alias-accent,#4c8dff);outline-offset:1px}',
+  '.dshyz-btn:hover{background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04))}',
+  '.dshyz-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4c8dff);outline-offset:1px}',
   '.dshyz-stage{flex:1;min-height:0;position:relative}',
   '.dshyz-term{position:absolute;inset:0;padding:6px 8px;box-sizing:border-box}',
   '.dshyz-term .xterm{height:100%}',
   '.dshyz-overlay{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;',
   'align-items:center;justify-content:center;text-align:center;padding:24px;',
-  'background:var(--dsw-alias-bg-base,#111);font-size:13px}',
+  'background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);font-size:13px}',
   '.dshyz-overlay[hidden]{display:none}',
-  '.dshyz-msg{max-width:46ch;opacity:.85;line-height:1.5}',
-  '.dshyz-hint{font-size:11px;opacity:.55;margin-top:2px}',
+  '.dshyz-msg{max-width:46ch;opacity:.9;line-height:1.5}',
+  '.dshyz-hint{font-size:11px;opacity:.65;margin-top:2px}',
 ].join('')
 
-const DICT = {
-  meta: {
-    title: 'Yazi',
-    description: 'Adds a Yazi tab beside 对话 and 轨迹 in the session view row. Selecting it opens the real local yazi file manager in a PTY rooted at this session\'s working directory.',
-  },
+// The locale service registers dictionaries grouped by locale id, each with
+// FLAT dotted keys (the same shape shipped plugins such as ui-trajectory use).
+// Passing a nested object here silently registers locales named "meta"/"nav"/
+// "panel", so every lookup misses and the raw key leaks into the UI.
+const EN = {
+  'meta.title': 'Yazi',
+  'meta.description': 'Adds a Yazi tab beside 对话 and 轨迹 in the session view row. Selecting it opens the real local yazi file manager in a PTY rooted at this session\'s working directory.',
   nav: 'Yazi',
-  panel: {
-    title: 'Yazi file manager',
-    directory: 'Directory',
-    stateConnecting: 'Connecting…',
-    stateReady: 'Live',
-    stateExited: 'Yazi exited (code {code})',
-    stateError: 'Terminal unavailable',
-    errorNotFound: 'yazi was not found on the host. Install it (brew install yazi) or set the yaziPath plugin config.',
-    errorGeneric: 'The terminal session could not be started.',
-    restart: 'Reopen',
-    kill: 'Quit yazi',
-  },
+  'panel.title': 'Yazi file manager',
+  'panel.directory': 'Directory',
+  'panel.stateConnecting': 'Connecting…',
+  'panel.stateReady': 'Live',
+  'panel.stateExited': 'Yazi exited (code {code})',
+  'panel.stateError': 'Terminal unavailable',
+  'panel.errorNotFound': 'yazi was not found on the host. Install it (brew install yazi) or set the yaziPath plugin config.',
+  'panel.errorNoDirectory': 'No working directory is available for this session.',
+  'panel.errorGeneric': 'The terminal session could not be started.',
+  'panel.restart': 'Reopen',
+  'panel.kill': 'Quit yazi',
 }
+
+const ZH = {
+  'meta.title': 'Yazi',
+  'meta.description': '在会话顶部的「对话」「轨迹」旁新增 Yazi 标签，点击后在以当前会话工作目录为根的真实本机 yazi 文件管理器中操作。',
+  nav: 'Yazi(鸭子)',
+  'panel.title': 'Yazi 文件管理器',
+  'panel.directory': '目录',
+  'panel.stateConnecting': '连接中…',
+  'panel.stateReady': '已连接',
+  'panel.stateExited': 'Yazi 已退出（代码 {code}）',
+  'panel.stateError': '终端不可用',
+  'panel.errorNotFound': '本机未安装 yazi。请执行 brew install yazi，或设置 yaziPath 插件配置。',
+  'panel.errorNoDirectory': '该会话没有可用的工作目录。',
+  'panel.errorGeneric': '终端会话无法启动。',
+  'panel.restart': '重新打开',
+  'panel.kill': '退出 yazi',
+}
+
+const DICT = { en: EN, zh: ZH }
 
 /** Duck mark for the navigation row; the row passes size and active. */
 function YaziIcon(props) {

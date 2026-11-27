@@ -103,7 +103,10 @@ function mountYaziTerminal(options) {
       return
     }
     if (message.t === 'error') {
-      notify({ type: 'error', kind: message.kind === 'not-found' ? 'not-found' : 'generic' })
+      const known = ['not-found', 'no-directory', 'generic']
+      const kind = known.includes(message.kind) ? message.kind : 'generic'
+      const detail = typeof message.message === 'string' ? message.message : undefined
+      notify({ type: 'error', kind, detail })
       return
     }
     if (message.t === 'exit') {

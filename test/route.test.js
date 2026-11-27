@@ -125,7 +125,10 @@ test('a directory failure is reported as a control frame, not an HTTP error', as
   // The handshake still completes so the browser can read the reason.
   assert.match(socket.text(), /^HTTP\/1\.1 101/)
   const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
-  assert.deepEqual(frames[0], { t: 'error', kind: 'no-directory' })
+  assert.equal(frames[0].t, 'error')
+  assert.equal(frames[0].kind, 'no-directory')
+  assert.equal(typeof frames[0].message, 'string')
+  assert.ok(frames[0].message.length > 0, 'the real error reason must be forwarded')
   assert.equal(socket.ended, true)
 })
 
@@ -137,7 +140,9 @@ test('a missing yazi binary is reported as not-found', async () => {
   const socket = fakeSocket()
   await route.handler(request(), socket)
   const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
-  assert.deepEqual(frames[0], { t: 'error', kind: 'not-found' })
+  assert.equal(frames[0].t, 'error')
+  assert.equal(frames[0].kind, 'not-found')
+  assert.match(frames[0].message, /ENOENT/)
 })
 
 test('an unrelated spawn failure is reported as generic', async () => {
@@ -148,7 +153,9 @@ test('an unrelated spawn failure is reported as generic', async () => {
   const socket = fakeSocket()
   await route.handler(request(), socket)
   const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
-  assert.deepEqual(frames[0], { t: 'error', kind: 'generic' })
+  assert.equal(frames[0].t, 'error')
+  assert.equal(frames[0].kind, 'generic')
+  assert.match(frames[0].message, /posix_openpt/)
 })
 
 test('the head buffer is forwarded into the socket', async () => {

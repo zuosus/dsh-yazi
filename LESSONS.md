@@ -2,6 +2,21 @@
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
 
+## LES-009 2026-11-27 界面显示原始 i18n key 说明字典根本没注册上
+
+看到 `nav` / `panel.errorGeneric` 这种原始 key，第一反应是「少翻译」，实际是
+`locale.register` 参数形状错了：`bind()` 查不到就返回 key 本身，不报错也不 warning。
+排查要看安装的 shipped 插件源码里 `locale.register(NS, {...})` 的真实调用，不要猜
+API 形状。契约：`{ en: {...}, zh: {...} }` + 扁平点号 key。
+
+## LES-010 2026-11-27 自定义 CSS 颜色 token 要先确认存在
+
+DSH 的 CSS 变量是 `--dsw-alias-*`（`label-primary`/`bg-layer-1`/`border-l1` 等），
+不是 `--dsw-alias-text-primary` 之类。写错 token 不报错，只静默用 fallback；深色
+fallback 在浅色主题下就是白底白字。写之前用 `Theme.listTokens`（cordis_inspect）
+或读 `dsh-client-ui-theme/src/styles/design-platform.css` 核对。字体 token 是
+`--dsw-font-family` / `--ds-font-family-code`。
+
 ## LES-001 2026-11-27 yazi 的 `--help` 会因缺 PTY 直接失败
 
 `yazi --help` 报 `Error: Inappropriate ioctl for device (os error 25)`。

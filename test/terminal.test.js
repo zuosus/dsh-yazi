@@ -125,9 +125,23 @@ test('an error message maps not-found to the install hint', () => {
   assert.deepEqual(events.at(-1), { type: 'error', kind: 'not-found' })
 })
 
-test('an unknown error kind collapses to generic', () => {
+test('error kinds other than not-found are forwarded, not collapsed to generic', () => {
   const { socket, events } = harness()
   socket.onmessage({ data: JSON.stringify({ t: 'error', kind: 'no-directory' }) })
+  assert.deepEqual(events.at(-1), { type: 'error', kind: 'no-directory' })
+})
+
+test('an error detail from the host is forwarded for diagnosis', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'error', kind: 'generic', message: 'posix_openpt failed' }) })
+  assert.equal(events.at(-1).type, 'error')
+  assert.equal(events.at(-1).kind, 'generic')
+  assert.equal(events.at(-1).detail, 'posix_openpt failed')
+})
+
+test('an error with no kind defaults to generic', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'error' }) })
   assert.deepEqual(events.at(-1), { type: 'error', kind: 'generic' })
 })
 

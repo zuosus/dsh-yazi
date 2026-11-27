@@ -72,11 +72,17 @@ function fakeCtx(bag) {
     },
     locale: {
       register: (ns, dict) => { bag.locales.push({ ns, dict }); return () => {} },
+      // Mirror the real locale contract: register receives a map of locale id
+      // to FLAT dotted keys, and bind(key) walks the active locale then falls
+      // back to the key itself when the translation is missing.
       bind: (ns) => (key) => {
-        const [head, tail] = key.split('.')
-        const dict = bag.locales.find((entry) => entry.ns === ns)?.dict
-        if (tail === undefined) return dict?.[head] ?? key
-        return dict?.[head]?.[tail] ?? key
+        const dicts = bag.locales.find((entry) => entry.ns === ns)?.dict ?? {}
+        const active = bag.activeLocale ?? 'en'
+        for (const id of [active, 'en']) {
+          const value = dicts[id]?.[key]
+          if (value !== undefined) return value
+        }
+        return key
       },
     },
     slots: {
@@ -107,7 +113,14 @@ test('apply registers the dictionaries, the styles and the conversation view tab
 
   assert.equal(bag.locales.length, 1)
   assert.equal(bag.locales[0].ns, 'yazi')
-  assert.deepEqual(Object.keys(bag.locales[0].dict).sort(), ['meta', 'nav', 'panel'])
+  // The locale contract groups dictionaries by locale id with FLAT dotted
+  // keys -- registering a nested object here makes every lookup miss and
+  // leak raw keys like "nav" / "panel.errorGeneric" into the UI.
+  const dicts = bag.locales[0].dict
+  assert.deepEqual(Object.keys(dicts).sort(), ['en', 'zh'])
+  assert.equal(dicts.en.nav, 'Yazi')
+  assert.equal(typeof dicts.en['panel.errorGeneric'], 'string')
+  assert.ok(dicts.zh.nav.length > 0, 'the zh dictionary must translate the tab label')
 
   const styles = context.document._head.filter((element) => element.id === 'dsh-yazi-styles')
   assert.equal(styles.length, 1)
@@ -141,6 +154,48 @@ test('the view component forwards sessionId, useProjection and t to YaziView', (
   assert.equal(element.props.sessionId, 's1')
   assert.equal(element.props.useProjection, useProjection)
   assert.equal(typeof element.props.t, 'function')
+})
+
+test('the tab label and error text resolve to real translations, not raw keys', () => {
+  const { plugin } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [], activeLocale: 'en' }
+  plugin.apply(fakeCtx(bag))
+  const view = bag.registrations[0].options
+  assert.equal(view.label(), 'Yazi')
+
+  // The slot component only wraps YaziView; render the inner view with the
+  // stubbed hooks and walk its element tree. With a missing dictionary the
+  // overlay used to show raw keys such as "panel.stateConnecting".
+  const component = bag.registrations[0].component
+  const wrapper = component({ sessionId: 's1', useProjection: () => undefined })
+  const rendered = wrapper.type(wrapper.props)
+  const texts = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (typeof node.children === 'string') texts.push(node.children)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+  }
+  walk(rendered)
+  assert.ok(texts.includes('Connecting…'), 'connecting text must be translated')
+  assert.equal(texts.includes('panel.stateConnecting'), false, 'raw locale keys must not render')
+})
+
+test('the stylesheet uses real DSH theme tokens so text stays readable in light mode', () => {
+  const { plugin, context } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  const css = context.document._head.find((element) => element.id === 'dsh-yazi-styles').textContent
+  // Text color must follow the theme's label token, not a hardcoded dark-surface
+  // fallback that turns white-on-white in the light theme.
+  assert.match(css, /color:var\(--dsw-alias-label-primary/)
+  assert.equal(css.includes('--dsw-alias-text-primary'), false)
+  assert.equal(css.includes('--dsw-alias-border-subtle'), false)
+  assert.equal(css.includes('--dsw-alias-bg-hover'), false)
+  assert.equal(css.includes('--dsw-alias-accent'), false)
+  // Structural tokens that do exist must be present.
+  for (const token of ['--dsw-alias-border-l1', '--dsw-alias-bg-layer-1', '--dsw-alias-brand-primary']) {
+    assert.ok(css.includes(token), 'stylesheet should use ' + token)
+  }
 })
 
 test('apply is safe without a document (non-browser evaluation)', () => {

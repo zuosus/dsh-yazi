@@ -2,6 +2,29 @@
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
 
+## DEC-012 2026-11-27 locale 字典必须按 locale 分组 + 扁平点号 key
+
+Bug：tab 标题显示 `nav`，错误提示显示 `panel.errorGeneric`（原始 key）。根因是
+`ctx.locale.register(NS, DICT)` 传的是嵌套对象 `{meta,nav,panel}`，而契约（见
+`dsh-client-ui-trajectory/src/client/locales.ts`）要求 `{ en: {...}, zh: {...} }`，
+每个字典用扁平点号 key（`'panel.errorGeneric'`）。传嵌套对象会把 `meta`/`nav`/
+`panel` 注册成三个 locale id，所有查询落空，`bind()` 回退返回 key 本身。
+修复：`DICT = { en: EN, zh: ZH }`，key 全部改成扁平点号。注意 `locale/*.json` 只放
+插件元数据（`meta.title`），客户端翻译字典在 client.js 里注册。
+
+## DEC-013 2026-11-27 颜色只用真实 alias token；错误要带底层原因
+
+Bug：白底白字。原因是 CSS 用了不存在的 token（`--dsw-alias-text-primary`
+回退 `#eee`、`--dsw-alias-bg-base` 浅色主题为白色），真实 token 是
+`--dsw-alias-label-primary` / `--dsw-alias-border-l1` / `--dsw-alias-brand-primary`
+（见 `dsh-client-ui-theme/src/styles/design-platform.css`）。字体用
+`--dsw-font-family` / `--ds-font-family-code`，旧的 `--dsw-font-sans`/`--dsw-font-mono`
+也不存在。
+
+Bug：`errorGeneric` 掩盖真实错误。Host 路由现在在 error 控制帧里附带 `message`
+（底层异常文本），客户端透传 `kind`（不再把 `no-directory` 折叠成 `generic`）
+与 `detail`，面板显示明细。这样"无响应"能直接看到是 cwd/PTY/二进制哪种失败。
+
 ## DEC-001 2026-11-27 用自写 WebSocket 帧编解码，不用 `ws` 包
 
 Profile 插件无法从自己的 `node_modules` 解析安装树里的 `ws`／`node-pty`（实测

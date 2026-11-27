@@ -89,7 +89,7 @@ window.__ModuleLoader__.load({
               return
             }
             if (event.type === 'error') {
-              setFailure({ kind: event.kind })
+              setFailure({ kind: event.kind, detail: event.detail })
               setPhase('error')
             }
           },
@@ -132,7 +132,17 @@ window.__ModuleLoader__.load({
                 ? t('panel.stateConnecting')
                 : failure.kind === 'not-found'
                   ? t('panel.errorNotFound')
-                  : t('panel.errorGeneric')),
+                  : failure.kind === 'no-directory'
+                    ? t('panel.errorNoDirectory')
+                    : t('panel.errorGeneric')),
+            failure !== null && typeof failure.detail === 'string' && failure.detail !== ''
+              ? h('div', {
+                key: 'detail',
+                className: 'dshyz-hint',
+                title: failure.detail,
+                role: 'status',
+              }, failure.detail)
+              : null,
             phase === 'error'
               ? h('button', {
                 key: 'retry',
