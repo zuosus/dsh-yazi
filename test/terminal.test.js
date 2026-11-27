@@ -14,9 +14,11 @@ function loadTerminal() {
   context.globalThis = context
   vm.createContext(context)
   context.__reports = []
+  context.__font = { fontFamily: 'Probe Mono', fontSize: 17 }
   vm.runInContext(
     'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' +
       'function reportDiagnostic(phase, detail) { __reports.push({ phase, detail }) }\n' +
+      'function readTerminalFont(doc) { return __font }\n' +
       SOURCE,
     context,
     { filename: 'terminal.js' },
@@ -62,6 +64,7 @@ function harness() {
     close() { this.readyState = 3 }
   }
   const term = fakeTerminal()
+  let terminalOptions = null
   const win = {
     WebSocket: FakeWebSocket,
     ResizeObserver: class {
@@ -77,7 +80,7 @@ function harness() {
   const context = loadTerminal()
   const events = []
   const bundle = {
-    Terminal: function Terminal() { return term },
+    Terminal: function Terminal(options) { terminalOptions = options; return term },
     FitAddon: function FitAddon() { return fakeFit() },
     css: '',
   }
@@ -90,7 +93,7 @@ function harness() {
     notify: (event) => events.push(JSON.parse(JSON.stringify(event))),
     win,
   })
-  return { handle, socket: sockets[0], sockets, events, term, win, timers, context }
+  return { handle, socket: sockets[0], sockets, events, term, win, timers, context, options: () => terminalOptions }
 }
 
 test('mount opens the terminal, observes the stage and announces connecting', () => {
@@ -297,4 +300,11 @@ test('an unaddressable page base names the page origin in the error', () => {
   vm.createContext(context)
   vm.runInContext(readFileSync(join(ROOT, 'src', 'client', 'assets.js'), 'utf8'), context, { filename: 'assets.js' })
   assert.throws(() => context.socketUrl({ sid: 's1' }), /dsh-app:\/\/app/)
+})
+
+test('the terminal uses the font DSH settings specify for terminals', () => {
+  const { options } = harness()
+  const optionsUsed = options()
+  assert.equal(optionsUsed.fontFamily, 'Probe Mono')
+  assert.equal(optionsUsed.fontSize, 17)
 })

@@ -1,6 +1,15 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-018 2026-11-27 终端字体以 DSH 设置为准，不自定义
+
+面板原来硬编码 `ui-monospace, SFMono-Regular, Menlo, monospace` / 13px，与
+「设置 → 终端字体」不一致。ui-theme 把 `--dsh-font-family-terminal` 和
+`--dsh-terminal-font-size` 写在 `document.body.style` 上（与它自己读取的位置一致），
+`readTerminalFont()` 读这两个变量：用户列表置于内置等宽栈之前（与 base.css 同规则），
+字号按主题允许的 10..20 夹取，未设置时回落原默认值。
+
+
 ## DEC-017 2026-11-27 vendor 包装器只拦 define，不拦 window/self
 
 `scripts/vendor.mjs` 现在生成 `const self = globalThis.self ?? globalThis` 与

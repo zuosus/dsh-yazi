@@ -267,3 +267,57 @@ test('loadXterm actually constructs both exports in a browser-like scope', () =>
   assert.equal(result.F, 'function', 'FitAddon must load')
   assert.ok(result.css > 0, 'the xterm stylesheet must be bundled')
 })
+
+/** Load only assets.js with a body that carries DSH theme font variables. */
+function loadAssets({ terminalFamily, terminalSize } = {}) {
+  const style = new Map()
+  if (terminalFamily !== undefined) style.set('--dsh-font-family-terminal', terminalFamily)
+  if (terminalSize !== undefined) style.set('--dsh-terminal-font-size', String(terminalSize))
+  const body = {
+    style: {
+      getPropertyValue: (name) => style.get(name) ?? '',
+    },
+  }
+  const context = {
+    console,
+    URL,
+    URLSearchParams,
+    document: { body, createElement: () => ({ style: {}, textContent: '' }), getElementById: () => null },
+    location: { origin: 'http://127.0.0.1:1' },
+  }
+  context.window = context
+  context.globalThis = context
+  vm.createContext(context)
+  const source = readFileSync(join(ROOT, 'src', 'client', 'assets.js'), 'utf8')
+  vm.runInContext(source, context, { filename: 'assets.js' })
+  return context
+}
+
+test('the terminal font comes from the DSH terminal font setting', () => {
+  const context = loadAssets({ terminalFamily: '"CaskaydiaMono NFM"', terminalSize: 16 })
+  const font = context.readTerminalFont(context.document)
+  assert.match(font.fontFamily, /CaskaydiaMono NFM/)
+  assert.equal(font.fontSize, 16)
+})
+
+test('the configured terminal font keeps a monospace fallback', () => {
+  const context = loadAssets({ terminalFamily: '"CaskaydiaMono NFM"', terminalSize: 14 })
+  const font = context.readTerminalFont(context.document)
+  // A font that is not installed must degrade to a monospace stack, not to a
+  // proportional default that would break the terminal's cell grid.
+  assert.match(font.fontFamily, /monospace/)
+})
+
+test('an unset terminal font setting falls back to the built-in stack', () => {
+  const context = loadAssets()
+  const font = context.readTerminalFont(context.document)
+  assert.match(font.fontFamily, /monospace/)
+  assert.equal(font.fontSize, 13)
+})
+
+test('an out-of-range terminal font size is clamped', () => {
+  const context = loadAssets({ terminalFamily: 'X', terminalSize: 99 })
+  assert.equal(context.readTerminalFont(context.document).fontSize, 20)
+  const tiny = loadAssets({ terminalFamily: 'X', terminalSize: 1 })
+  assert.equal(tiny.readTerminalFont(tiny.document).fontSize, 10)
+})

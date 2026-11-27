@@ -27,13 +27,17 @@ function mountYaziTerminal(options) {
   // assets.js supplies the reporter in the built bundle; a unit test may load
   // this file alone, so the reference is guarded rather than assumed.
   const report = typeof reportDiagnostic === 'function' ? reportDiagnostic : () => {}
+  // Same guard for the DSH settings reader: the shipped bundle always has it.
+  const font = typeof readTerminalFont === 'function'
+    ? readTerminalFont(win.document)
+    : { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13 }
 
   const term = new Terminal({
     allowProposedApi: true,
     convertEol: false,
     cursorBlink: true,
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSize: 13,
+    fontFamily: font.fontFamily,
+    fontSize: font.fontSize,
     lineHeight: 1.2,
     scrollback: 2000,
     theme: {

@@ -222,6 +222,58 @@ function socketUrl(query) {
   return url.toString()
 }
 
+/**
+ * Font stack and size the terminal should render with.
+ *
+ * DSH's theme settings own these: it writes `--dsh-font-family-terminal` and
+ * `--dsh-terminal-font-size` onto the document body, the same variables the
+ * shipped sidebar terminal honors. Reading them here keeps this panel
+ * consistent with Settings instead of shipping a second, private font choice.
+ *
+ * @param doc Document-like object (defaults to the page document).
+ * @returns {{ fontFamily: string, fontSize: number }}
+ */
+function readTerminalFont(doc) {
+  const document_ = doc ?? (typeof document === 'undefined' ? undefined : document)
+  const fallback = {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: 13,
+  }
+  const body = document_?.body
+  if (body === undefined || body === null) return fallback
+
+  const read = (name) => {
+    let value = ''
+    try {
+      value = body.style?.getPropertyValue?.(name) ?? ''
+    } catch {
+      value = ''
+    }
+    if (value === '') {
+      try {
+        const computed = document_.defaultView?.getComputedStyle?.(body)
+        value = computed?.getPropertyValue?.(name) ?? ''
+      } catch {
+        value = ''
+      }
+    }
+    return value.trim()
+  }
+
+  const family = read('--dsh-font-family-terminal')
+  const size = Number.parseInt(read('--dsh-terminal-font-size'), 10)
+  // Clamping mirrors the theme's own accepted range so a stale or hand-edited
+  // value cannot produce an unreadable or unmeasurable cell size.
+  const fontSize = Number.isFinite(size) ? Math.min(20, Math.max(10, size)) : fallback.fontSize
+
+  return {
+    // The user list goes in front of the built-in stack, exactly how the
+    // shipped terminal resolves the same variable.
+    fontFamily: family === '' ? fallback.fontFamily : `${family}, ${fallback.fontFamily}`,
+    fontSize,
+  }
+}
+
 /** Inject a stylesheet once, replacing an older copy of the same id. */
 function ensureStyles(id, css) {
   if (typeof document === 'undefined') return
@@ -285,13 +337,17 @@ function mountYaziTerminal(options) {
   // assets.js supplies the reporter in the built bundle; a unit test may load
   // this file alone, so the reference is guarded rather than assumed.
   const report = typeof reportDiagnostic === 'function' ? reportDiagnostic : () => {}
+  // Same guard for the DSH settings reader: the shipped bundle always has it.
+  const font = typeof readTerminalFont === 'function'
+    ? readTerminalFont(win.document)
+    : { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13 }
 
   const term = new Terminal({
     allowProposedApi: true,
     convertEol: false,
     cursorBlink: true,
-    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSize: 13,
+    fontFamily: font.fontFamily,
+    fontSize: font.fontSize,
     lineHeight: 1.2,
     scrollback: 2000,
     theme: {

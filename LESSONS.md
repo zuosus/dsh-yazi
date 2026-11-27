@@ -1,6 +1,13 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-015 2026-11-27 主题设置读 body.style，不读 getComputedStyle
+
+ui-theme 写入并读取的都是 `document.body.style.getPropertyValue('--dsh-...')`。
+自定义 UI 要与设置一致就跟这个来源；getComputedStyle 可作为兜底，但不要只用它，
+否则在样式尚未落到计算值之前会拿不到用户选择。
+
+
 ## LES-014 2026-11-27 把 window 影子成 undefined 会让 xterm 直接炸
 
 vendor 包装器为「不泄漏全局」写了 `const window = undefined`，结果 xterm 在模块
