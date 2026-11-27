@@ -562,3 +562,76 @@ test('the terminal is measured without padding so no row is clipped', () => {
   assert.equal(/\.dshyz-term\{[^}]*padding/.test(css), false)
   assert.match(css, /\.dshyz-stage\{[^}]*padding/)
 })
+
+/** Minimal document exposing the conversation tab row. */
+function makeTabDocument(labels, selectedIndex = 0) {
+  const buttons = labels.map((label, index) => ({
+    textContent: label,
+    attrs: { 'aria-selected': index === selectedIndex ? 'true' : 'false' },
+    clicked: 0,
+    click() { this.clicked += 1 },
+    getAttribute(name) { return this.attrs[name] ?? null },
+  }))
+  const row = { querySelectorAll: () => buttons }
+  return {
+    buttons,
+    document: {
+      querySelectorAll: (selector) =>
+        selector === '[data-conversation-tabs] [role="tab"]' ? buttons : [],
+      querySelector: (selector) =>
+        selector === '[data-conversation-tabs]' ? row : null,
+    },
+  }
+}
+
+test('activating the panel clicks the Yazi tab when another view is showing', () => {
+  const context = loadAssets({})
+  const { buttons, document } = makeTabDocument(['对话', '轨迹', 'Yazi(鸭子)'])
+  const activated = context.activatePanel(document, ['Yazi(鸭子)', 'Yazi'])
+  assert.equal(activated, true)
+  assert.equal(buttons[2].clicked, 1)
+  assert.equal(buttons[0].clicked, 0)
+})
+
+test('activating an already selected panel does not click again', () => {
+  const context = loadAssets({})
+  const { buttons, document } = makeTabDocument(['对话', 'Yazi'], 1)
+  assert.equal(context.activatePanel(document, ['Yazi']), true)
+  assert.equal(buttons[1].clicked, 0, 'an already active tab must not be re-clicked')
+})
+
+test('activating reports failure when no tab matches', () => {
+  const context = loadAssets({})
+  const { buttons, document } = makeTabDocument(['对话', '轨迹'])
+  assert.equal(context.activatePanel(document, ['Yazi']), false)
+  assert.equal(buttons.every((button) => button.clicked === 0), true)
+})
+
+test('the shortcut opens the panel from any tab, not only while it is showing', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  const { buttons, document } = makeTabDocument(['对话', 'Yazi'])
+  let focused = 0
+  let visible = false
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => visible,
+    activate: (doc) => context.activatePanel(doc, ['Yazi']),
+    focus: () => { focused += 1 },
+    document,
+  })
+  let prevented = 0
+  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
+  // From the chat tab the gesture must reach the Yazi tab.
+  assert.equal(prevented, 1)
+  assert.equal(buttons[1].clicked, 1)
+  assert.equal(focused, 0, 'focus follows once the view is mounted')
+
+  // Already showing: focus instead of clicking again.
+  visible = true
+  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => {}, stopPropagation: () => {} })
+  assert.equal(focused, 1)
+})

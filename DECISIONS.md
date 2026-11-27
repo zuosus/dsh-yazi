@@ -1,6 +1,23 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-022 2026-11-27 ⌘P 改为「任意标签下切到 Yazi」，并修掉 apply 的初始化顺序错误
+
+用户反馈 ⌘P 完全没反应，并追问「什么叫 Yazi 标签可见」。原实现的语义是
+「Yazi 视图已挂载时才接管」，而用户在对话标签下按 ⌘P，视图没挂载，于是永远让给
+DSH 的「文件」。
+
+现在：任意标签下按 ⌘P 都会切到 Yazi。切换靠点击 DSH 自己的标签按钮
+（`[data-conversation-tabs] [role="tab"]`，按文案匹配），不碰 React 内部状态；
+已选中则只把焦点交回终端。找不到标签时**不拦截**，避免吞掉快捷键却什么都不做。
+
+同时发现并修掉一个致命 bug：`tabLabels` 引用了尚未初始化的 `t`
+（`const t = makeT(...)` 在其后），`apply` 抛 `ReferenceError: Cannot access 't'
+before initialization`，导致整个客户端插件失效——这正是「完全没反应」的直接原因。
+教训：改动 apply 内的语句顺序后，必须真的执行一次 apply（构建产物上跑），
+仅跑单元测试发现不了这类 TDZ 错误。
+
+
 ## DEC-021 2026-11-27 ⌘P 接管改为页面级安装 + 按键时读开关
 
 原实现把监听装在 `YaziView` 的 effect 里，且依赖 `options.takeoverShortcut`

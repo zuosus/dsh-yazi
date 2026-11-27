@@ -1,6 +1,14 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-019 2026-11-27 const 的 TDZ 错误只在真正执行时暴露
+
+把一段用到 `t` 的代码插到 `const t = makeT(...)` 之前，模块加载不报错、
+单元测试也全绿，但 `apply()` 一执行就 `ReferenceError: Cannot access 't'
+before initialization`，整个插件静默失效。凡是在 `apply` 里增删语句，
+都要在构建产物上真正调用一次 `apply()` 验证，而不是只看测试通过。
+
+
 ## LES-018 2026-11-27 终端的父元素不要留 padding
 
 xterm 的 FitAddon 用**父元素**的 computed 高度算 rows；在父元素上加 padding

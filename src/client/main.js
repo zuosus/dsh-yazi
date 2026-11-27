@@ -260,19 +260,26 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
 
-        // Page-level so the gesture works regardless of which component mounted
-        // last; the switch is read live on every keypress.
-        if (typeof window !== 'undefined') {
-          ctx.effect(() => installPanelShortcut(window, {
-            isEnabled: () => readPanelOptions(form).takeoverShortcut,
-            isVisible: () => panelFocus.current !== null,
-            focus: () => panelFocus.current?.(),
-          }), 'yazi: primary+P takeover')
-        }
         const t = makeT(ctx.locale.bind(NS))
         // Settings document for this entry; the id is the Loader row's id, which
         // is the namespace `configForms` serves the row's Config under.
         const form = ctx.configForms.get(ENTRY_ID)
+
+        // Page-level so the gesture works from any tab, including while this
+        // plugin's own view is not mounted; the switch is read on every keypress.
+        if (typeof window !== 'undefined') {
+          // Labels the tab may render under, so the shortcut can select it from
+          // the Chat view where this plugin's own view is not mounted yet.
+          const tabLabels = [DICT.zh.nav, DICT.en.nav, t('nav')]
+            .filter((label, index, all) => typeof label === 'string' && label !== '' && all.indexOf(label) === index)
+          ctx.effect(() => installPanelShortcut(window, {
+            isEnabled: () => readPanelOptions(form).takeoverShortcut,
+            isVisible: () => panelFocus.current !== null,
+            activate: (doc) => activatePanel(doc, tabLabels),
+            focus: () => panelFocus.current?.(),
+            document: typeof document === 'undefined' ? undefined : document,
+          }), 'yazi: primary+P takeover')
+        }
 
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}

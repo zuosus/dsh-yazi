@@ -169,7 +169,7 @@ const EN = {
   'panel.kill': 'Quit yazi',
   'settings.title': 'Yazi panel',
   'settings.takeoverShortcut': 'Use ⌘P / Ctrl+P for yazi',
-  'settings.takeoverShortcutHint': 'While the Yazi tab is visible, this shortcut opens yazi instead of the Files panel.',
+  'settings.takeoverShortcutHint': 'This shortcut opens yazi from any tab instead of the Files panel. Once yazi is showing, it returns focus to the file manager.',
   'settings.fullScreen': 'Let yazi fill the session area',
   'settings.fullScreenHint': 'Hides the composer and other editing elements. The tab row stays so you can switch back.',
   'settings.unavailable': 'These options are unavailable in this profile.',
@@ -192,7 +192,7 @@ const ZH = {
   'panel.kill': '退出 yazi',
   'settings.title': 'Yazi 面板',
   'settings.takeoverShortcut': '用 ⌘P / Ctrl+P 打开 yazi',
-  'settings.takeoverShortcutHint': 'Yazi 标签可见时，该快捷键打开 yazi 而不是「文件」面板。',
+  'settings.takeoverShortcutHint': '在任意标签下按该快捷键都会切到 yazi，而不是打开「文件」面板；已在 yazi 时则把焦点交回文件管理器。',
   'settings.fullScreen': '让 yazi 占满会话区域',
   'settings.fullScreenHint': '隐藏输入框等编辑元素；标签栏保留，方便切回对话。',
   'settings.unavailable': '当前配置不支持修改这些选项。',
@@ -387,19 +387,74 @@ function installShortcutTakeover(win, onTaken) {
  * @returns Disposer removing the listener.
  */
 function installPanelShortcut(win, live) {
-  let claimed = { key: 'p', metaKey: true, altKey: false, shiftKey: false }
   const handler = (event) => {
     if (event === null || typeof event !== 'object') return
-    if (event.key !== claimed.key && event.key !== claimed.key.toUpperCase()) return
+    if (event.key !== 'p' && event.key !== 'P') return
     if (event.metaKey !== true && event.ctrlKey !== true) return
     if (event.altKey === true || event.shiftKey === true) return
-    if (live?.isEnabled?.() !== true || live?.isVisible?.() !== true) return
+    if (live?.isEnabled?.() !== true) return
+    if (live?.isVisible?.() === true) {
+      // Already showing: just put the caret back in the file manager.
+      event.preventDefault?.()
+      event.stopPropagation?.()
+      live?.focus?.()
+      return
+    }
+    // Showing another view: switching to Yazi is the whole point of claiming the
+    // gesture. Only claim it when the tab is actually reachable, so a missing
+    // tab never swallows the shortcut without doing anything.
+    const activated = live?.activate?.(live?.document) === true
+    if (activated !== true) return
     event.preventDefault?.()
     event.stopPropagation?.()
-    live?.focus?.()
+    live?.onActivated?.()
   }
   win.addEventListener('keydown', handler, true)
   return () => win.removeEventListener('keydown', handler, true)
+}
+
+/**
+ * Select this panel's Conversation tab by clicking it.
+ *
+ * The view row is DSH-owned React state. Its buttons carry a stable
+ * `[data-conversation-tabs]` container and `role="tab"`, so selecting a view
+ * from outside the React tree goes through the same control the user clicks
+ * instead of reaching into DSH internals.
+ *
+ * @param doc Document-like owner of the tab row.
+ * @param labels Localized label candidates, most specific first.
+ * @returns true when the tab is (or already was) selected.
+ */
+function activatePanel(doc, labels) {
+  const wanted = Array.isArray(labels) ? labels.filter((label) => typeof label === 'string' && label !== '') : []
+  if (wanted.length === 0) return false
+  let tabs = []
+  try {
+    tabs = [...(doc?.querySelectorAll?.('[data-conversation-tabs] [role="tab"]') ?? [])]
+    if (tabs.length === 0) {
+      // A narrow column folds extra views into a "more" launcher; the inline
+      // row then holds none of ours.
+      const row = doc?.querySelector?.('[data-conversation-tabs]')
+      tabs = [...(row?.querySelectorAll?.('[role="tab"]') ?? [])]
+    }
+  } catch {
+    return false
+  }
+  const button = tabs.find((candidate) => {
+    const text = String(candidate?.textContent ?? '').trim()
+    return wanted.some((label) => text === label)
+  }) ?? tabs.find((candidate) => {
+    const text = String(candidate?.textContent ?? '').trim()
+    return wanted.some((label) => text.includes(label))
+  })
+  if (button === undefined) return false
+  if (button.getAttribute?.('aria-selected') === 'true') return true
+  try {
+    button.click()
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** Inject a stylesheet once, replacing an older copy of the same id. */
@@ -923,19 +978,26 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, DICT), 'yazi: dictionaries')
 
-        // Page-level so the gesture works regardless of which component mounted
-        // last; the switch is read live on every keypress.
-        if (typeof window !== 'undefined') {
-          ctx.effect(() => installPanelShortcut(window, {
-            isEnabled: () => readPanelOptions(form).takeoverShortcut,
-            isVisible: () => panelFocus.current !== null,
-            focus: () => panelFocus.current?.(),
-          }), 'yazi: primary+P takeover')
-        }
         const t = makeT(ctx.locale.bind(NS))
         // Settings document for this entry; the id is the Loader row's id, which
         // is the namespace `configForms` serves the row's Config under.
         const form = ctx.configForms.get(ENTRY_ID)
+
+        // Page-level so the gesture works from any tab, including while this
+        // plugin's own view is not mounted; the switch is read on every keypress.
+        if (typeof window !== 'undefined') {
+          // Labels the tab may render under, so the shortcut can select it from
+          // the Chat view where this plugin's own view is not mounted yet.
+          const tabLabels = [DICT.zh.nav, DICT.en.nav, t('nav')]
+            .filter((label, index, all) => typeof label === 'string' && label !== '' && all.indexOf(label) === index)
+          ctx.effect(() => installPanelShortcut(window, {
+            isEnabled: () => readPanelOptions(form).takeoverShortcut,
+            isVisible: () => panelFocus.current !== null,
+            activate: (doc) => activatePanel(doc, tabLabels),
+            focus: () => panelFocus.current?.(),
+            document: typeof document === 'undefined' ? undefined : document,
+          }), 'yazi: primary+P takeover')
+        }
 
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}
