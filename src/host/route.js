@@ -74,33 +74,45 @@ export function registerYaziRoute(ctx, sessions, resolve) {
       }
       const sessionKey = request.sessionId ?? '__default__'
 
+      // Complete the handshake before doing any work that can fail. A browser
+      // WebSocket exposes no response body on error, so an HTTP status here
+      // could not tell the panel "yazi is missing" from "something else broke".
+      socket.write(createHandshakeResponse(key))
+      socket.setNoDelay?.(true)
+      // head holds bytes the client already sent after the request headers and
+      // must be fed to the frame decoder like any other chunk.
+      if (head && head.length > 0) socket.unshift(head)
+
+      const fail = (kind) => {
+        try {
+          socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({ t: 'error', kind }), 'utf8')))
+          socket.end()
+        } catch {
+          socket.destroy?.()
+        }
+      }
+
       let resolved
       try {
         resolved = await resolve(request)
       } catch (error) {
-        const reason = error?.name === 'CwdError' ? 'No Working Directory' : 'Internal Server Error'
-        httpError(socket, 500, reason)
+        fail(error?.name === 'CwdError' ? 'no-directory' : 'generic')
         return
       }
 
-      let entry
       try {
-        entry = await sessions.obtain(sessionKey, {
+        await sessions.obtain(sessionKey, {
           cwd: resolved.path,
           cols: request.cols,
           rows: request.rows,
         })
       } catch (error) {
         const message = String(error?.message ?? error)
-        const reason = /ENOENT|not found/i.test(message) ? 'Yazi Not Found' : 'Internal Server Error'
-        httpError(socket, 500, reason)
+        const missing = /ENOENT|not found|ENOTFOUND|no such file/i.test(message)
+        fail(missing ? 'not-found' : 'generic')
         return
       }
 
-      socket.write(createHandshakeResponse(key))
-      socket.setNoDelay?.(true)
-      // head holds bytes the client already sent after the request headers.
-      if (head && head.length > 0) socket.unshift(head)
       const detach = sessions.attach(sessionKey, socket)
       void detach
 
@@ -112,13 +124,11 @@ export function registerYaziRoute(ctx, sessions, resolve) {
 
       // A reconnect gets one forced redisplay: the ±1 column round trip
       // fires SIGWINCH, and yazi repaints the whole screen on the real size.
-      if (entry.attachments.size === 1) {
-        const cols = request.cols, rows = request.rows
-        if (Number.isInteger(cols) && Number.isInteger(rows)) {
-          socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({
-            t: 'resync', cols, rows,
-          }), 'utf8')))
-        }
+      const { cols, rows } = request
+      if (Number.isInteger(cols) && Number.isInteger(rows)) {
+        socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({
+          t: 'resync', cols, rows,
+        }), 'utf8')))
       }
     },
   })

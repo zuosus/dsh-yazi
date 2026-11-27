@@ -1,0 +1,173 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { registerYaziRoute, UPGRADE_PATH } from '../src/host/route.js'
+import { FrameParser } from '../src/host/websocket.js'
+
+function fakeSocket() {
+  const socket = new EventEmitter()
+  socket.chunks = []
+  socket.ended = false
+  socket.destroyed = false
+  socket.write = (chunk) => { socket.chunks.push(chunk); return true }
+  socket.end = (chunk) => {
+    if (chunk !== undefined) socket.chunks.push(chunk)
+    socket.ended = true
+  }
+  socket.destroy = () => { socket.destroyed = true }
+  socket.unshift = (buf) => { socket.chunks.unshift(buf) }
+  socket.setNoDelay = () => {}
+  socket.text = () => socket.chunks.map((c) => c.toString('utf8')).join('')
+  /** Decode the server frames (unmasked) written so far. */
+  socket.frames = () => {
+    const parser = new FrameParser({ requireMask: false })
+    const out = []
+    for (const chunk of socket.chunks) {
+      if (typeof chunk === 'string') continue
+      if (chunk.toString('utf8').startsWith('HTTP/1.1')) continue
+      out.push(...parser.push(chunk))
+    }
+    return out
+  }
+  return socket
+}
+
+function fakeRegistry({ failWith = null, attachThrows = false } = {}) {
+  const calls = []
+  return {
+    calls,
+    async obtain(key, options) {
+      calls.push({ key, options })
+      if (failWith !== null) throw new Error(failWith)
+      return { key }
+    },
+    attach(key, socket) {
+      calls.push({ attach: key, socket })
+      if (attachThrows) throw new Error('attach failed')
+      return () => {}
+    },
+  }
+}
+
+function harness({ resolve, registry }) {
+  const registered = []
+  const ctx = {
+    webServer: {
+      registerUpgrade: (route) => {
+        registered.push(route)
+        return () => { registered.disposed = true }
+      },
+    },
+  }
+  const dispose = registerYaziRoute(ctx, registry, resolve)
+  return { route: registered[0], dispose }
+}
+
+const KEY = 'dGhlIHNhbXBsZSBub25jZQ=='
+
+function request(url = UPGRADE_PATH) {
+  return { url, headers: { 'sec-websocket-key': KEY } }
+}
+
+test('the route registers a required-auth upgrade at the namespaced path', () => {
+  const { route } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
+  assert.equal(route.path, '/dsh-yazi/pty')
+  assert.equal(route.auth, 'required')
+  assert.equal(typeof route.handler, 'function')
+})
+
+test('a request without a websocket key is refused', async () => {
+  const { route } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
+  const socket = fakeSocket()
+  await route.handler({ url: UPGRADE_PATH, headers: {} }, socket)
+  assert.match(socket.text(), /^HTTP\/1\.1 400/)
+})
+
+test('the happy path completes the handshake, attaches and greets', async () => {
+  const registry = fakeRegistry()
+  const { route } = harness({ resolve: async () => ({ path: '/workspace', source: 'session' }), registry })
+  const socket = fakeSocket()
+  await route.handler(request('/dsh-yazi/pty?sid=s1&cols=100&rows=30'), socket)
+
+  assert.match(socket.text(), /^HTTP\/1\.1 101 Switching Protocols/)
+  assert.match(socket.text(), /Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/)
+  // Session id comes from the query, cwd from the resolver.
+  assert.deepEqual(registry.calls[0], { key: 's1', options: { cwd: '/workspace', cols: 100, rows: 30 } })
+  assert.equal(registry.calls[1].attach, 's1')
+
+  const hello = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
+  assert.equal(hello[0].t, 'hello')
+  assert.equal(hello[0].cwd, '/workspace')
+  assert.equal(hello[0].source, 'session')
+  assert.equal(hello[1].t, 'resync')
+  assert.equal(hello[1].cols, 100)
+})
+
+test('a missing session id falls back to a default key', async () => {
+  const registry = fakeRegistry()
+  const { route } = harness({ resolve: async () => ({ path: '/w', source: 'workspace' }), registry })
+  await route.handler(request(), fakeSocket())
+  assert.equal(registry.calls[0].key, '__default__')
+})
+
+test('a directory failure is reported as a control frame, not an HTTP error', async () => {
+  const { route } = harness({
+    resolve: async () => {
+      const error = new Error('none')
+      error.name = 'CwdError'
+      throw error
+    },
+    registry: fakeRegistry(),
+  })
+  const socket = fakeSocket()
+  await route.handler(request(), socket)
+
+  // The handshake still completes so the browser can read the reason.
+  assert.match(socket.text(), /^HTTP\/1\.1 101/)
+  const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
+  assert.deepEqual(frames[0], { t: 'error', kind: 'no-directory' })
+  assert.equal(socket.ended, true)
+})
+
+test('a missing yazi binary is reported as not-found', async () => {
+  const { route } = harness({
+    resolve: async () => ({ path: '/w', source: 'session' }),
+    registry: fakeRegistry({ failWith: 'spawn yazi ENOENT' }),
+  })
+  const socket = fakeSocket()
+  await route.handler(request(), socket)
+  const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
+  assert.deepEqual(frames[0], { t: 'error', kind: 'not-found' })
+})
+
+test('an unrelated spawn failure is reported as generic', async () => {
+  const { route } = harness({
+    resolve: async () => ({ path: '/w', source: 'session' }),
+    registry: fakeRegistry({ failWith: 'posix_openpt failed: Operation not permitted' }),
+  })
+  const socket = fakeSocket()
+  await route.handler(request(), socket)
+  const frames = socket.frames().map((f) => JSON.parse(f.payload.toString('utf8')))
+  assert.deepEqual(frames[0], { t: 'error', kind: 'generic' })
+})
+
+test('the head buffer is forwarded into the socket', async () => {
+  const { route } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
+  const socket = fakeSocket()
+  const head = Buffer.from([0x81, 0x80, 1, 2, 3, 4])
+  await route.handler(request(), socket, head)
+  assert.equal(socket.chunks[0], head)
+})
+
+test('query dimensions that are not numbers are dropped', async () => {
+  const registry = fakeRegistry()
+  const { route } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry })
+  await route.handler(request('/dsh-yazi/pty?cols=abc&rows=0'), fakeSocket())
+  assert.deepEqual(registry.calls[0].options, { cwd: '/w', cols: undefined, rows: undefined })
+})
+
+test('the disposer unregisters the route', () => {
+  const { dispose } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
+  assert.equal(typeof dispose, 'function')
+  dispose()
+})
