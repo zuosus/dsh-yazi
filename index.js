@@ -122,6 +122,8 @@ export function apply(ctx, config) {
 
   ctx.effect(() => {
     const diagnostic = makeDiagnosticLog()
+    // Proves from the Host process that the log is writable and where it lands.
+    diagnostic('plugin', `activated yaziPath=${options.yaziPath}`)
     const resolveExecutable = makeExecutableResolver({
       resolveExecutable: (name) => ctx.subprocess.resolveExecutable(name),
       stat,

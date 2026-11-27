@@ -73,7 +73,10 @@ function request(url = UPGRADE_PATH) {
 test('the route registers a required-auth upgrade at the namespaced path', () => {
   const { route } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
   assert.equal(route.path, '/dsh-yazi/pty')
-  assert.equal(route.auth, 'required')
+  // auth is a function form so it can record pre-admission requests; it must
+  // still resolve to the required policy.
+  assert.equal(typeof route.auth, 'function')
+  assert.equal(route.auth({ headers: {}, url: new URL('http://x/dsh-yazi/pty'), transport: 'upgrade' }), 'required')
   assert.equal(typeof route.handler, 'function')
 })
 

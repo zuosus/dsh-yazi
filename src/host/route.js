@@ -52,9 +52,32 @@ export function makeDirectoryResolver(ctx) {
  * @param diagnostic Optional stage logger (stage, detail) => void.
  */
 export function registerYaziRoute(ctx, sessions, resolve, diagnostic = () => {}) {
+  // A function-form auth rule runs BEFORE admission, so it records requests
+  // the fence is about to reject — the only place a 401/403/503 leaves a trace.
+  const describe = (request) => {
+    const headers = request?.headers
+    const get = (name) => {
+      if (headers === undefined) return undefined
+      if (typeof headers.get === 'function') return headers.get(name) ?? undefined
+      const value = headers[name] ?? headers[name.toLowerCase()]
+      return Array.isArray(value) ? value.join(',') : value
+    }
+    const origin = get('origin')
+    const host = get('host')
+    const cookie = get('cookie')
+    return [
+      `host=${host ?? '(none)'}`,
+      `origin=${origin ?? '(none)'}`,
+      `cookies=${cookie === undefined ? 0 : cookie.split(';').length}`,
+      `sid=${request?.url?.searchParams?.get('sid') ?? '(none)'}`,
+    ].join(' ')
+  }
   return ctx.webServer.registerUpgrade({
     path: UPGRADE_PATH,
-    auth: 'required',
+    auth: (request) => {
+      diagnostic('auth', describe(request))
+      return 'required'
+    },
     handler: async (req, socket, head) => {
       diagnostic('upgrade', req?.url ?? '(no url)')
       const key = req.headers['sec-websocket-key']
