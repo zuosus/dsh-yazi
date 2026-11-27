@@ -146,9 +146,6 @@ const CSS = [
   '.dshyz-cfg-row input{margin:2px 0 0;flex:none}',
   '.dshyz-cfg-label{font-size:13px;line-height:1.4;cursor:pointer}',
   '.dshyz-cfg-hint{font-size:11px;line-height:1.6;opacity:.65;margin-top:2px;padding-bottom:2px}',
-  '.dshyz-cfg-note{font-size:11px;line-height:1.6;margin-top:4px;padding:6px 8px;border-radius:6px;',
-  'color:var(--dsw-alias-label-secondary,#555);background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.03));',
-  'border-left:2px solid var(--dsw-alias-state-warn-primary,#e67700)}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -171,9 +168,8 @@ const EN = {
   'panel.restart': 'Reopen',
   'panel.kill': 'Quit yazi',
   'settings.title': 'Yazi panel',
-  'settings.takeoverShortcut': 'Use ⌘P / Ctrl+P for yazi',
-  'settings.takeoverShortcutHint': 'This shortcut opens yazi from any tab instead of the Files panel. Once yazi is showing, it returns focus to the file manager.',
-  'settings.takeoverShortcutNote': 'If DSH binds the same key, DSH wins: clear the binding for Workspace Files in Settings → Shortcuts first, otherwise this switch has no effect.',
+  'settings.takeoverShortcut': 'Use ⌘Y / Ctrl+Y for yazi',
+  'settings.takeoverShortcutHint': 'Opens yazi from any tab. Once yazi is showing, the same key returns focus to the file manager.',
   'settings.fullScreen': 'Let yazi fill the session area',
   'settings.fullScreenHint': 'Hides the composer and other editing elements. The tab row stays so you can switch back.',
   'settings.unavailable': 'These options are unavailable in this profile.',
@@ -195,9 +191,8 @@ const ZH = {
   'panel.restart': '重新打开',
   'panel.kill': '退出 yazi',
   'settings.title': 'Yazi 面板',
-  'settings.takeoverShortcut': '用 ⌘P / Ctrl+P 打开 yazi',
-  'settings.takeoverShortcutHint': '在任意标签下按该快捷键都会切到 yazi，而不是打开「文件」面板；已在 yazi 时则把焦点交回文件管理器。',
-  'settings.takeoverShortcutNote': '如果 DSH 也绑定了同一个键，DSH 优先：请先在「设置 → 快捷键」里清除「工作区文件」的绑定，否则这个开关不会生效。',
+  'settings.takeoverShortcut': '用 ⌘Y / Ctrl+Y 打开 yazi',
+  'settings.takeoverShortcutHint': '在任意标签下按该快捷键都会切到 yazi；已在 yazi 时则把焦点交回文件管理器。',
   'settings.fullScreen': '让 yazi 占满会话区域',
   'settings.fullScreenHint': '隐藏输入框等编辑元素；标签栏保留，方便切回对话。',
   'settings.unavailable': '当前配置不支持修改这些选项。',
@@ -352,34 +347,7 @@ function applyFullScreen(doc, enabled) {
 }
 
 /**
- * Take the primary+P (⌘P / Ctrl+P) gesture away from the Files command.
- *
- * DSH's shortcut registry refuses a second command bound to a reserved
- * combination, so the takeover is a capture-phase listener: it runs before the
- * registry's own handler and stops the event there. Only the plain primary+P
- * combination is taken; anything else stays with DSH or reaches yazi.
- *
- * @param win Window-like owner of the gesture.
- * @param onTaken Called when the gesture is claimed.
- * @returns Disposer removing the listener.
- */
-function installShortcutTakeover(win, onTaken) {
-  const handler = (event) => {
-    if (event === null || typeof event !== 'object') return
-    const key = event.key
-    if (key !== 'p' && key !== 'P') return
-    if (event.metaKey !== true && event.ctrlKey !== true) return
-    if (event.altKey === true || event.shiftKey === true) return
-    event.preventDefault?.()
-    event.stopPropagation?.()
-    onTaken?.()
-  }
-  win.addEventListener('keydown', handler, true)
-  return () => win.removeEventListener('keydown', handler, true)
-}
-
-/**
- * Claim primary+P for the panel while its switch is on and its tab is mounted.
+ * Claim primary+Y for the panel while its switch is on and its tab is mounted.
  *
  * The switch and the visibility are read on every keypress through `live`
  * rather than captured at install time: a React effect that re-installs the
@@ -405,7 +373,7 @@ function installPanelShortcut(win, live) {
 
   const handler = (event) => {
     if (event === null || typeof event !== 'object') return
-    if (event.key !== 'p' && event.key !== 'P') return
+    if (event.key !== 'y' && event.key !== 'Y') return
     if (event.metaKey !== true && event.ctrlKey !== true) return
     if (event.altKey === true || event.shiftKey === true) return
     if (live?.isEnabled?.() !== true) return
@@ -1028,9 +996,6 @@ window.__ModuleLoader__.load({
         h('div', { key: 'title', className: 'dshyz-cfg-label' }, t('settings.title')),
         writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
         switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
-        // Outside the switch label: this is a precondition the user must satisfy
-        // in another settings page, not part of toggling the switch.
-        h('div', { key: 'shortcut-note', className: 'dshyz-cfg-note' }, t('settings.takeoverShortcutNote')),
         switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
       ])
     }
@@ -1062,7 +1027,7 @@ window.__ModuleLoader__.load({
             select: (doc, label) => activatePanel(doc, label),
             focus: () => panelFocus.current?.(),
             document: typeof document === 'undefined' ? undefined : document,
-          }), 'yazi: primary+P takeover')
+          }), 'yazi: primary+Y takeover')
         }
 
         ctx.effect(() => {

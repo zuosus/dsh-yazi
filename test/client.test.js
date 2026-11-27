@@ -371,41 +371,6 @@ test('the full-screen stylesheet hides the composer seat only', () => {
   assert.equal(/data-dsh-yazi-fullscreen\][^{]*header/.test(css), false)
 })
 
-test('the shortcut takeover swallows primary+P and can be removed', () => {
-  const context = loadAssets({})
-  const listeners = []
-  let taken = 0
-  const win = {
-    addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
-    removeEventListener: (type, fn) => {
-      const at = listeners.findIndex((l) => l.type === type && l.fn === fn)
-      if (at !== -1) listeners.splice(at, 1)
-    },
-  }
-  const dispose = context.installShortcutTakeover(win, () => { taken += 1 })
-  assert.equal(listeners.length, 1)
-  assert.equal(listeners[0].capture, true, 'must run in the capture phase to beat DSH')
-
-  let prevented = 0
-  let stopped = 0
-  const event = { key: 'p', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
-    preventDefault: () => { prevented += 1 }, stopPropagation: () => { stopped += 1 } }
-  listeners[0].fn(event)
-  assert.equal(taken, 1)
-  assert.equal(prevented, 1)
-  assert.equal(stopped, 1)
-
-  // Modified variants and other keys belong to DSH or yazi.
-  taken = 0
-  listeners[0].fn({ key: 'p', metaKey: true, altKey: true, preventDefault() {}, stopPropagation() {} })
-  listeners[0].fn({ key: 'p', metaKey: false, ctrlKey: false, preventDefault() {}, stopPropagation() {} })
-  listeners[0].fn({ key: 'k', metaKey: true, preventDefault() {}, stopPropagation() {} })
-  assert.equal(taken, 0)
-
-  dispose()
-  assert.equal(listeners.length, 0)
-})
-
 test('the view reads its switches from the dsh-yazi settings document', () => {
   const { plugin } = loadPlugin()
   const seen = []
@@ -469,11 +434,16 @@ test('the settings card renders both switches from the served document', () => {
   }
   walk(rendered)
   // Labels come from the dictionary, never raw keys.
-  assert.ok(texts.some((text) => /⌘P|Ctrl\+P/.test(text)), 'shortcut switch must be labelled')
+  assert.ok(texts.some((text) => /⌘Y|Ctrl\+Y/.test(text)), 'shortcut switch must be labelled with the new key')
   assert.ok(texts.some((text) => /会话区域|session area/i.test(text)), 'full-screen switch must be labelled')
   assert.equal(inputs.length, 2)
   assert.equal(inputs[0].props.checked, true)
   assert.equal(inputs[1].props.checked, false)
+  // No shortcut-conflict copy: the gesture is ours, so nothing has to be
+  // cleared in DSH's own shortcut settings first.
+  assert.equal(texts.some((text) => /快捷键|Shortcuts/i.test(text)), false)
+  assert.equal(texts.some((text) => /清除|clear/i.test(text)), false)
+  assert.equal(texts.some((text) => /工作区文件|Workspace Files/i.test(text)), false)
 })
 
 test('toggling a switch writes the field through configForms', () => {
@@ -521,7 +491,7 @@ test('the takeover reads the switch at keypress time, not at mount time', () => 
 
   const fire = () => {
     let prevented = 0
-    listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
       preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
     return prevented
   }
@@ -545,7 +515,7 @@ test('the takeover leaves the gesture alone when the Yazi tab is not visible', (
     focus: () => { focused += 1 },
   })
   let prevented = 0
-  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
   assert.equal(prevented, 0)
   assert.equal(focused, 0)
@@ -622,7 +592,7 @@ test('the shortcut opens the panel from any tab, not only while it is showing', 
     document,
   })
   let prevented = 0
-  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
   // From the chat tab the gesture must reach the Yazi tab.
   assert.equal(prevented, 1)
@@ -631,35 +601,9 @@ test('the shortcut opens the panel from any tab, not only while it is showing', 
 
   // Already showing: focus instead of clicking again.
   visible = true
-  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => {}, stopPropagation: () => {} })
   assert.equal(focused, 1)
-})
-
-test('the shortcut switch explains that DSH own binding must be cleared', () => {
-  const { plugin } = loadPlugin()
-  const bag = {
-    registrations: [], injected: [], locales: [], disposers: [],
-    configValue: { takeoverShortcut: false, fullScreen: false },
-  }
-  plugin.apply(fakeCtx(bag))
-  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
-  const wrapper = card.component({ view: 'page' })
-  const rendered = wrapper.type(wrapper.props)
-  const texts = []
-  const walk = (node) => {
-    if (node === null || node === undefined) return
-    if (typeof node === 'string') { texts.push(node); return }
-    if (typeof node !== 'object') return
-    if (Array.isArray(node.children)) node.children.forEach(walk)
-    else walk(node.children)
-  }
-  walk(rendered)
-  const note = texts.find((text) => /快捷键|Shortcuts/i.test(text) && /清除|clear/i.test(text))
-  assert.ok(note, 'the switch must warn that DSH own binding wins')
-  // It must name the concrete thing to clear, not just say "conflicting".
-  assert.match(note, /工作区文件|Workspace Files/i)
-  assert.match(note, /清除|clear/i)
 })
 
 /** Tab row where click() moves the selection, like DSH's own React tabs. */
@@ -701,7 +645,7 @@ test('the shortcut returns to the tab it came from on a second press', () => {
     focus: () => {},
     document,
   })
-  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  const press = () => listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => {}, stopPropagation: () => {} })
 
   press()
@@ -731,7 +675,7 @@ test('a manual switch away clears the remembered tab', () => {
     focus: () => {},
     document,
   })
-  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  const press = () => listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => {}, stopPropagation: () => {} })
 
   press()
@@ -764,7 +708,7 @@ test('the toggle does nothing when the stored origin tab is gone', () => {
     focus: () => {},
     document,
   })
-  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  const press = () => listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => {}, stopPropagation: () => {} })
   press()
   live.visible = true
@@ -788,7 +732,7 @@ test('a press inside the panel does not leave it when no origin was recorded', (
     focus: () => { focused += 1 },
     document,
   })
-  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+  listeners[0].fn({ key: 'y', metaKey: true, altKey: false, shiftKey: false,
     preventDefault: () => {}, stopPropagation: () => {} })
   assert.equal(selected(), 1, 'opened directly: stay put')
   assert.equal(focused, 1, 'and focus the file manager')

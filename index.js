@@ -63,7 +63,7 @@ export const Config = z.object({
   maxSessions: z.number().step(1).min(1).max(32).default(DEFAULTS.maxSessions).description('同时保留的 yazi 进程上限'),
   editor: z.string().default('').description('传给 yazi 的 EDITOR（留空 = 沿用环境变量）'),
   takeoverShortcut: z.boolean().default(DEFAULTS.takeoverShortcut).volatile()
-    .description('Yazi 标签可见时，用 ⌘P / Ctrl+P 打开 yazi，而不是「文件」面板'),
+    .description('用 ⌘Y / Ctrl+Y 在任意标签下切到 yazi'),
   fullScreen: z.boolean().default(DEFAULTS.fullScreen).volatile()
     .description('让 yazi 占满整个会话区域（隐藏输入框等编辑元素，标签栏保留以便切回）'),
 })
