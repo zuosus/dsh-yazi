@@ -24,6 +24,9 @@ function mountYaziTerminal(options) {
   const { stage, bundle, query, notify } = options
   const win = options.win ?? window
   const { Terminal, FitAddon } = bundle
+  // assets.js supplies the reporter in the built bundle; a unit test may load
+  // this file alone, so the reference is guarded rather than assumed.
+  const report = typeof reportDiagnostic === 'function' ? reportDiagnostic : () => {}
 
   const term = new Terminal({
     allowProposedApi: true,
@@ -47,7 +50,15 @@ function mountYaziTerminal(options) {
   // layout has real dimensions.
   fitQuietly()
 
-  const socket = new win.WebSocket(socketUrl(query))
+  let url = ''
+  try {
+    url = socketUrl(query)
+  } catch (error) {
+    report('url-failed', { message: error?.message })
+    throw error
+  }
+  report('connecting', { url, cwd: query?.cwd, sid: query?.sid })
+  const socket = new win.WebSocket(url)
   socket.binaryType = 'arraybuffer'
 
   let disposed = false
@@ -143,7 +154,9 @@ function mountYaziTerminal(options) {
       const parts = [`WebSocket closed before greeting (code ${event.code}`]
       if (typeof event.reason === 'string' && event.reason !== '') parts.push(`, reason: ${event.reason}`)
       parts.push(')')
-      notify({ type: 'error', kind: 'generic', detail: parts.join('') })
+      const detail = parts.join('')
+      report('closed', { code: event.code, reason: event.reason, detail })
+      notify({ type: 'error', kind: 'generic', detail })
     } else notify({ type: 'closed' })
   }
 
@@ -151,7 +164,9 @@ function mountYaziTerminal(options) {
     if (disposed) return
     if (!sawReady) {
       const message = event && typeof event.message === 'string' ? event.message : ''
-      notify({ type: 'error', kind: 'generic', detail: message ? `WebSocket error: ${message}` : 'WebSocket error before greeting' })
+      const detail = message ? `WebSocket error: ${message}` : 'WebSocket error before greeting'
+      report('socket-error', { message })
+      notify({ type: 'error', kind: 'generic', detail })
     }
   }
 

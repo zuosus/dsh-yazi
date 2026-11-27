@@ -168,3 +168,37 @@ export function registerYaziRoute(ctx, sessions, resolve, diagnostic = () => {})
     },
   })
 }
+
+/** Anonymous client-report endpoint: the page cannot read the Host log. */
+export const DIAG_PATH = '/dsh-yazi/diag'
+
+/**
+ * Register the client-report route and return its disposer.
+ *
+ * A browser that fails to open the socket has no way to tell the Host about it
+ * (the socket is exactly what is broken), so this HTTP endpoint accepts the
+ * page's own account of what it tried and records it in the same stage log.
+ * Anonymous by design: it carries no secrets, only the URL and phase the page
+ * already knows, and it is the only channel that survives a rejected upgrade.
+ */
+export function registerYaziDiagnosticRoute(ctx, diagnostic = () => {}) {
+  return ctx.webServer.register({
+    kind: 'exact',
+    path: DIAG_PATH,
+    auth: 'anonymous',
+    handler(req, res) {
+      let detail = '(unparseable)'
+      try {
+        const url = new URL(req.url ?? DIAG_PATH, 'http://dsh.invalid')
+        const parts = []
+        for (const [key, value] of url.searchParams) parts.push(`${key}=${value}`)
+        detail = parts.join(' ')
+      } catch {
+        // Keep the fallback text; the report itself must never throw.
+      }
+      diagnostic('client', detail)
+      res.writeHead(204, { 'cache-control': 'no-store' })
+      res.end()
+    },
+  })
+}

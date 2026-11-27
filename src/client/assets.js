@@ -138,8 +138,15 @@ function makeT(bind) {
 function socketUrl(query) {
   const transport = typeof window === 'undefined' ? undefined : window.__DSH_TRANSPORT__
   const configured = transport && transport.streamBaseUrl
-  const base = configured || (typeof location === 'undefined' ? '' : location.origin)
-  if (!base) throw new Error('no base URL for the Yazi terminal socket')
+  const pageOrigin = typeof location === 'undefined' ? '' : location.origin
+  // Only an http(s) base can address the Host. The packaged desktop page lives
+  // on `dsh-app://app`, where the page origin would build `ws://app/...`, a
+  // host that never reaches the server and fails without leaving a trace.
+  const httpish = (value) => typeof value === 'string' && /^https?:\/\//i.test(value)
+  const base = httpish(configured) ? configured : (httpish(pageOrigin) ? pageOrigin : '')
+  if (!base) {
+    throw new Error(`no Host base URL for the Yazi terminal socket (page origin ${pageOrigin || '(none)'})`)
+  }
   const url = new URL(SOCKET_PATH, base)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   for (const key of Object.keys(query)) {
@@ -161,4 +168,25 @@ function ensureStyles(id, css) {
   element.id = id
   element.textContent = css
   document.head.appendChild(element)
+}
+
+/**
+ * Tell the Host what this page tried, over HTTP.
+ *
+ * The WebSocket is exactly what is broken in a failure, so it cannot carry the
+ * report. This endpoint is anonymous and fire-and-forget: diagnosis must never
+ * delay or break the panel.
+ */
+function reportDiagnostic(phase, detail) {
+  if (typeof fetch !== 'function') return
+  try {
+    const params = new URLSearchParams({ phase })
+    for (const key of Object.keys(detail ?? {})) {
+      const value = detail[key]
+      if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+    }
+    void fetch('/dsh-yazi/diag?' + params.toString(), { cache: 'no-store' }).catch(() => {})
+  } catch {
+    // Never let reporting break the thing it reports on.
+  }
 }

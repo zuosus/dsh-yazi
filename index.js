@@ -18,7 +18,7 @@ import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { YaziSessions } from './src/host/pty.js'
-import { registerYaziRoute, makeDirectoryResolver } from './src/host/route.js'
+import { registerYaziRoute, makeDirectoryResolver, registerYaziDiagnosticRoute } from './src/host/route.js'
 
 export const inject = ['subprocess', 'webServer', 'sessions', 'workingDirectory', 'workspaceRegistry']
 
@@ -156,8 +156,10 @@ export function apply(ctx, config) {
     })
     // Never spread the Context: its services live on the prototype chain, so
     // a spread copy has no registerUpgrade and the plugin fails to activate.
+    const disposeDiag = registerYaziDiagnosticRoute(ctx, diagnostic)
     const disposeRoute = registerYaziRoute(ctx, sessions, makeDirectoryResolver(ctx), diagnostic)
     return () => {
+      disposeDiag()
       disposeRoute()
       void sessions.terminateAll()
     }

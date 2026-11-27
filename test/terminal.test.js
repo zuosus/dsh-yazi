@@ -13,8 +13,11 @@ function loadTerminal() {
   const context = { console }
   context.globalThis = context
   vm.createContext(context)
+  context.__reports = []
   vm.runInContext(
-    'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' + SOURCE,
+    'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' +
+      'function reportDiagnostic(phase, detail) { __reports.push({ phase, detail }) }\n' +
+      SOURCE,
     context,
     { filename: 'terminal.js' },
   )
@@ -87,7 +90,7 @@ function harness() {
     notify: (event) => events.push(JSON.parse(JSON.stringify(event))),
     win,
   })
-  return { handle, socket: sockets[0], sockets, events, term, win, timers }
+  return { handle, socket: sockets[0], sockets, events, term, win, timers, context }
 }
 
 test('mount opens the terminal, observes the stage and announces connecting', () => {
@@ -248,4 +251,50 @@ test('the resize path re-fits and re-syncs the size', () => {
   const last = JSON.parse(socket.sent.at(-1))
   assert.equal(last.t, 'size')
   assert.equal(typeof last.cols, 'number')
+})
+
+test('mount reports the socket URL it is about to open', () => {
+  const context = loadTerminal()
+  const events = []
+  const term = fakeTerminal()
+  const sockets = []
+  class FakeWebSocket {
+    constructor(url) { this.url = url; this.readyState = 0; sockets.push(this) }
+    send() {}
+    close() { this.readyState = 3 }
+  }
+  const win = { WebSocket: FakeWebSocket, addEventListener() {}, removeEventListener() {}, clearTimeout() {}, setTimeout() { return 1 } }
+  context.mountYaziTerminal({
+    stage: { id: 'stage' },
+    bundle: { Terminal: function () { return term }, FitAddon: function () { return fakeFit() }, css: '' },
+    query: { sid: 's1' },
+    notify: (event) => events.push(event),
+    win,
+  })
+  const report = context.__reports.find((entry) => entry.phase === 'connecting')
+  assert.ok(report, 'the connecting report must be sent')
+  assert.equal(report.detail.url, 'ws://test/pty')
+})
+
+test('a rejected socket reports the close code to the Host', () => {
+  const { socket, context } = harness()
+  socket.onclose({ code: 1006, reason: 'no cookie' })
+  const report = context.__reports.find((entry) => entry.phase === 'closed')
+  assert.ok(report, 'a close must be reported over HTTP')
+  assert.equal(report.detail.code, 1006)
+  assert.equal(report.detail.reason, 'no cookie')
+})
+
+test('an unaddressable page base names the page origin in the error', () => {
+  const context = {
+    console,
+    URL,
+    URLSearchParams,
+    location: { origin: 'dsh-app://app' },
+  }
+  context.window = { __DSH_TRANSPORT__: undefined }
+  context.globalThis = context
+  vm.createContext(context)
+  vm.runInContext(readFileSync(join(ROOT, 'src', 'client', 'assets.js'), 'utf8'), context, { filename: 'assets.js' })
+  assert.throws(() => context.socketUrl({ sid: 's1' }), /dsh-app:\/\/app/)
 })
