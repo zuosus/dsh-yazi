@@ -1,6 +1,15 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-020 2026-11-27 插件图标改用 Yazi 官方 WebP，不再手写 SVG
+
+用户要求图标不用 SVG，改用 https://yazi-rs.github.io/webp/logo.webp。该资源是
+Yazi 官方鸭子 logo（256x256、5834 字节、image/webp），在插件管理器允许的
+WebP 格式与 256 KiB 限制内，且是用户指定的第三方资源，不再自行绘制近似鸭标。
+改动：`package.json` 的 `./icon` 导出与 `files` 由 `icon.svg` 改为 `icon.webp`，
+下载官方字节到包内；删除 `icon.svg` 及 `src/client/assets.js` 中从未被调用的
+`YaziIcon` SVG 组件，并重新生成 `client.js`。
+
 ## DEC-019 2026-11-27 插件配置页来自 Schemastery Config，namespace 是 Loader 行 id
 
 插件设置页不是自绘的：Plugin Manager 从 `export const Config`（Schemastery）投影 JSON
@@ -15,7 +24,6 @@ Schema 渲染表单，`dsh-app-boot` 在投影时先安装 `installRuntimeInterc
   preventDefault + stopPropagation，把 ⌘P 从「文件」手里拿走，只在本视图挂载期间生效。
 - `fullScreen`：在 body 上写 `data-dsh-yazi-fullscreen`，配合一条 CSS 隐藏
   `[data-composer-seat]`。刻意不隐藏标签栏，否则用户没法切回对话。
-
 
 ## DEC-018 2026-11-27 终端字体以 DSH 设置为准，不自定义
 

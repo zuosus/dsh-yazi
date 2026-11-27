@@ -63,8 +63,8 @@ function loadXterm() {
 
 // ==== src/client/assets.js ====
 // Static assets and small helpers for the Yazi client half: the stylesheet,
-// the dictionaries, the duck mark and the URL/translate helpers. Nothing here
-// touches React state, so it stays trivially reviewable.
+// the dictionaries and the URL/translate helpers. Nothing here touches React
+// state, so it stays trivially reviewable.
 
 /** Shared by the sidebar row and the page: the layout maps id to key. */
 const PANEL_ID = 'yazi'
@@ -157,36 +157,6 @@ const ZH = {
 }
 
 const DICT = { en: EN, zh: ZH }
-
-/** Duck mark for the navigation row; the row passes size and active. */
-function YaziIcon(props) {
-  const h = props.h
-  const size = props.size ? props.size : 18
-  const active = Boolean(props.active)
-  return h('svg', {
-    width: size,
-    height: size,
-    viewBox: '0 0 64 64',
-    role: 'img',
-    'aria-label': 'Yazi',
-    style: { opacity: active ? 1 : 0.72, display: 'block' },
-  }, [
-    h('path', {
-      key: 'body',
-      d: 'M13 45c0-9 8-14 17-14h6c9 0 15 5 15 14 0 6-7 9-21 9s-17-3-17-9z',
-      fill: '#E8A33D',
-    }),
-    h('circle', { key: 'head', cx: 41, cy: 24, r: 10, fill: '#E8A33D' }),
-    h('path', { key: 'neck', d: 'M34 24h10v12H34z', fill: '#E8A33D' }),
-    h('path', {
-      key: 'beak',
-      d: 'M49 21h9a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-9z',
-      fill: '#C96F2B',
-    }),
-    h('circle', { key: 'eye', cx: 44, cy: 22, r: 2.3, fill: '#2A2A2E' }),
-    h('path', { key: 'tail', d: 'M14 44c-3-2-5-6-5-10 3 1 6 3 8 6z', fill: '#D18C2C' }),
-  ])
-}
 
 /** Turn a locale bind function into a renderer with {name} substitution. */
 function makeT(bind) {
