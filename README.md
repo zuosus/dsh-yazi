@@ -1,6 +1,6 @@
 # dsh-yazi
 
-![dsh-yazi hero](./hero-yazi.png)
+![dsh-yazi hero](./hero.png)
 
 [中文文档](./README.zh.md)
 

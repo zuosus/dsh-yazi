@@ -1,6 +1,6 @@
 # dsh-yazi
 
-![dsh-yazi hero](./hero-yazi.png)
+![dsh-yazi hero](./hero.png)
 
 在会话顶部的视图 tab 行（`对话` 和 `轨迹` 旁边）新增一个 **Yazi** 标签，通过
 `conversation.view` 插槽注入。选中后会打开一个真正的 PTY，在里头运行本机的

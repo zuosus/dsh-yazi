@@ -1,6 +1,17 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-028 2026-11-27 统一 README hero 图约定：hero.png（PNG / 根目录 / README 引用 / files 收录）
+
+用户要求把 hero 图统一到约定：文件名恰好为 `hero.png`、PNG 格式、位于仓库根目录、由 README.md 与 README.zh.md 以 `./hero.png` 引用，并收录进 package.json 的 `files`。
+
+- **用 `git mv` 而非删除+新增**：`git mv hero-yazi.png hero.png` 保留文件历史，避免产生「删旧建新」的假象，符合同类资源替换（DEC-020 图标换 WebP）一贯做法。
+- **格式与位置**：原文件已是合法 PNG（1536×656、8-bit RGB，PNG magic bytes `89 50 4E 47 0D 0A 1A 0A`），无需转码；仅改名为 `hero.png` 并留在仓库根目录。
+- **引用点**：README.md 与 README.zh.md 的 hero 图引用都从 `./hero-yazi.png` 改为 `./hero.png`，alt 文案保持 `dsh-yazi hero` 不变（中立且简单）。全仓 grep 确认只有这两处引用 hero 图。
+- **随包发布**：package.json 的 `files` 数组新增 `hero.png`（放在 `icon.webp` 之后），确保 npm 包内带上这张图，README 在 registry 上的图片链接可用。
+- **测试先行**：新增 `test/hero.test.js`（4 条），断言 hero.png 存在且带 PNG magic bytes、旧名 hero-yazi.png 已消失、两份 README 都引用 `./hero.png` 且不出现旧名、package.json 收录 `hero.png` 且不收录旧名。改前先跑确认 4 条全红（行为缺失，非环境问题），改后全绿。
+- 测试：`make test`（node --test）全部通过。
+
 ## DEC-027 2026-11-27 ⛔️ 进入 worktree 后 yazi 仍打开工作区路径（取代: DEC-004 的解析顺序）
 
 用户报告：会话当场处于 worktree 时，yazi 打开的是 worktree 目录，这是错的，应该打开工作区自身的路径。
