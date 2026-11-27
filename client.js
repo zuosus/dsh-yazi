@@ -475,11 +475,15 @@ window.__ModuleLoader__.load({
         const stage = stageRef.current
         if (stage === null || typeof window === 'undefined') return undefined
         ensureStyles(STYLE_ID, CSS)
+        const messageOf = (error) => {
+          const text = String(error?.message ?? error ?? '')
+          return text === '' ? undefined : text
+        }
         let bundle
         try {
           bundle = loadXterm()
         } catch (error) {
-          setFailure({ kind: 'generic' })
+          setFailure({ kind: 'generic', detail: `Terminal library failed to load: ${messageOf(error) ?? 'unknown error'}` })
           setPhase('error')
           return undefined
         }
@@ -490,31 +494,38 @@ window.__ModuleLoader__.load({
         setExitCode(null)
         setCwd('')
 
-        const terminal = mountYaziTerminal({
-          stage,
-          bundle,
-          // No cols/rows here: the terminal fits itself to the container and
-          // reports the real size on socket open and on every resize.
-          query: { sid: sessionId, cwd: directory },
-          notify(event) {
-            if (event.type === 'connecting') return
-            if (event.type === 'ready') {
-              setFailure(null)
-              setPhase('live')
-              if (typeof event.cwd === 'string' && event.cwd !== '') setCwd(event.cwd)
-              return
-            }
-            if (event.type === 'exit') {
-              setExitCode(event.code)
-              setPhase('error')
-              return
-            }
-            if (event.type === 'error') {
-              setFailure({ kind: event.kind, detail: event.detail })
-              setPhase('error')
-            }
-          },
-        })
+        let terminal
+        try {
+          terminal = mountYaziTerminal({
+            stage,
+            bundle,
+            // No cols/rows here: the terminal fits itself to the container and
+            // reports the real size on socket open and on every resize.
+            query: { sid: sessionId, cwd: directory },
+            notify(event) {
+              if (event.type === 'connecting') return
+              if (event.type === 'ready') {
+                setFailure(null)
+                setPhase('live')
+                if (typeof event.cwd === 'string' && event.cwd !== '') setCwd(event.cwd)
+                return
+              }
+              if (event.type === 'exit') {
+                setExitCode(event.code)
+                setPhase('error')
+                return
+              }
+              if (event.type === 'error') {
+                setFailure({ kind: event.kind, detail: event.detail })
+                setPhase('error')
+              }
+            },
+          })
+        } catch (error) {
+          setFailure({ kind: 'generic', detail: `Terminal mount failed: ${messageOf(error) ?? 'unknown error'}` })
+          setPhase('error')
+          return undefined
+        }
 
         return () => terminal.dispose()
       }, [generation, sessionId, directory, serverEpoch])
