@@ -58,9 +58,9 @@ function harness({ resolve, registry, diagnostics = [] }) {
         return () => { registered.disposed = true }
       },
     },
-    diagnostic: (stage, detail) => diagnostics.push({ stage, detail }),
   }
-  const dispose = registerYaziRoute(ctx, registry, resolve)
+  const diagnostic = (stage, detail) => diagnostics.push({ stage, detail })
+  const dispose = registerYaziRoute(ctx, registry, resolve, diagnostic)
   return { route: registered[0], dispose, diagnostics }
 }
 

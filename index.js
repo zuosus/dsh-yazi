@@ -152,8 +152,9 @@ export function apply(ctx, config) {
         maxSessions: options.maxSessions,
       },
     })
-    const routeContext = { ...ctx, diagnostic }
-    const disposeRoute = registerYaziRoute(routeContext, sessions, makeDirectoryResolver(ctx))
+    // Never spread the Context: its services live on the prototype chain, so
+    // a spread copy has no registerUpgrade and the plugin fails to activate.
+    const disposeRoute = registerYaziRoute(ctx, sessions, makeDirectoryResolver(ctx), diagnostic)
     return () => {
       disposeRoute()
       void sessions.terminateAll()

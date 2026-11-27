@@ -49,12 +49,9 @@ export function makeDirectoryResolver(ctx) {
  * @param ctx Host plugin context.
  * @param sessions A YaziSessions registry (already configured).
  * @param resolve The directory resolver (see makeDirectoryResolver).
+ * @param diagnostic Optional stage logger (stage, detail) => void.
  */
-export function registerYaziRoute(ctx, sessions, resolve) {
-  // Stage log: the panel can only report what the browser saw, so the Host
-  // records its own progress. Without it a failure before the first frame is
-  // invisible on both sides.
-  const diagnostic = typeof ctx.diagnostic === 'function' ? ctx.diagnostic : () => {}
+export function registerYaziRoute(ctx, sessions, resolve, diagnostic = () => {}) {
   return ctx.webServer.registerUpgrade({
     path: UPGRADE_PATH,
     auth: 'required',

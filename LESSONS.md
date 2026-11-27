@@ -1,6 +1,14 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-013 2026-11-27 绝不要展开 Context
+
+为了塞一个额外字段写了 `{ ...ctx, diagnostic }`，插件直接激活失败：
+`TypeError: Cannot read properties of undefined (reading 'registerUpgrade')`。
+Cordis 的 Context 把服务挂在原型链上，展开只复制自有属性。要额外参数就加函数形参，
+不要复制 Context。
+
+
 ## LES-012 2026-11-27 沙箱内的自测写入不能代表宿主能写
 
 验证「落盘日志」时，我在 bash 里写 `~/.dsh/log/` 被沙箱静默拒绝（catch 吞掉了），
