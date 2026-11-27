@@ -13,8 +13,7 @@ const STYLE_ID = 'dsh-yazi-styles'
 
 const CSS = [
   '.dshyz-root{display:flex;flex-direction:column;height:100%;min-height:0;',
-  'background:var(--dsw-alias-bg-base,#111);color:var(--dsw-alias-text-primary,#eee);',
-  'padding-top:var(--dsh-frame-top-clearance,0px);box-sizing:border-box;',
+  'color:var(--dsw-alias-text-primary,#eee);box-sizing:border-box;',
   'font-family:var(--dsw-font-sans,system-ui,sans-serif)}',
   '.dshyz-bar{display:flex;align-items:center;gap:8px;flex:none;',
   'border-bottom:1px solid var(--dsw-alias-border-subtle,rgba(255,255,255,.1));',
@@ -45,7 +44,7 @@ const CSS = [
 const DICT = {
   meta: {
     title: 'Yazi',
-    description: 'Adds a Yazi row to the left navigation bar that opens the real local yazi file manager in the main panel, with the current workspace as its working directory.',
+    description: 'Adds a Yazi tab beside 对话 and 轨迹 in the session view row. Selecting it opens the real local yazi file manager in a PTY rooted at this session\'s working directory.',
   },
   nav: 'Yazi',
   panel: {

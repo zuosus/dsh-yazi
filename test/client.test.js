@@ -100,7 +100,7 @@ test('the plugin injects only slots and locale', () => {
   assert.deepEqual([...plugin.inject], ['slots', 'locale'])
 })
 
-test('apply registers the dictionaries, the styles and both slots', () => {
+test('apply registers the dictionaries, the styles and the conversation view tab', () => {
   const { plugin, context } = loadPlugin()
   const bag = { registrations: [], injected: [], locales: [], disposers: [] }
   plugin.apply(fakeCtx(bag))
@@ -113,41 +113,41 @@ test('apply registers the dictionaries, the styles and both slots', () => {
   assert.equal(styles.length, 1)
   assert.match(styles[0].textContent, /\.dshyz-root/)
 
-  assert.deepEqual(bag.injected, ['sidebar.panellist', 'main'])
-  assert.equal(bag.registrations.length, 2)
+  // The tab lives in the Conversation view row, NOT the left sidebar.
+  assert.deepEqual(bag.injected, ['conversation.view'])
+  assert.equal(bag.registrations.length, 1)
 
-  const row = bag.registrations[0].options
-  assert.equal(row.name, 'sidebar.panellist')
-  assert.equal(row.id, 'yazi')
-  assert.equal(row.locale, 'yazi')
-  assert.equal(row.label(), 'Yazi')
+  const view = bag.registrations[0].options
+  assert.equal(view.name, 'conversation.view')
+  assert.equal(view.id, 'yazi')
+  assert.equal(view.locale, 'yazi')
+  assert.equal(view.label(), 'Yazi')
+  // Order 12 places it after 对话 (0) / 轨迹 (10) and before decisions (15).
+  assert.equal(view.order, 12)
   assert.equal(typeof bag.registrations[0].component, 'function')
-
-  const page = bag.registrations[1].options
-  assert.equal(page.name, 'main')
-  assert.equal(page.key, 'yazi')
-  assert.equal(page.locale, 'yazi')
-  assert.equal(typeof bag.registrations[1].component, 'function')
-
-  // The row and the page must agree on the id/key pair the layout maps.
-  assert.equal(row.id, page.key)
 })
 
-test('the page inject face carries a translate function', () => {
+test('the view component forwards sessionId, useProjection and t to YaziView', () => {
   const { plugin } = loadPlugin()
   const bag = { registrations: [], injected: [], locales: [], disposers: [] }
   plugin.apply(fakeCtx(bag))
-  const page = bag.registrations.find((entry) => entry.options.name === 'main')
-  const face = page.options.inject()
-  assert.equal(typeof face.t, 'function')
-  assert.equal(face.t('nav'), 'Yazi')
+  const component = bag.registrations[0].component
+  const useProjection = (key) => key === 'workingDirectory' ? '/session/dir' : undefined
+  const element = component({ sessionId: 's1', useProjection })
+
+  // The component is a React.createElement(YaziView, props) call; the stub
+  // records type and props verbatim.
+  assert.equal(element.type.name, 'YaziView')
+  assert.equal(element.props.sessionId, 's1')
+  assert.equal(element.props.useProjection, useProjection)
+  assert.equal(typeof element.props.t, 'function')
 })
 
 test('apply is safe without a document (non-browser evaluation)', () => {
   const { plugin } = loadPlugin({ withDocument: false })
   const bag = { registrations: [], injected: [], locales: [], disposers: [] }
   assert.doesNotThrow(() => plugin.apply(fakeCtx(bag)))
-  assert.equal(bag.registrations.length, 2)
+  assert.equal(bag.registrations.length, 1)
 })
 
 test('disposers remove the injected stylesheet', () => {

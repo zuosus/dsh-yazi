@@ -69,8 +69,7 @@ const STYLE_ID = 'dsh-yazi-styles'
 
 const CSS = [
   '.dshyz-root{display:flex;flex-direction:column;height:100%;min-height:0;',
-  'background:var(--dsw-alias-bg-base,#111);color:var(--dsw-alias-text-primary,#eee);',
-  'padding-top:var(--dsh-frame-top-clearance,0px);box-sizing:border-box;',
+  'color:var(--dsw-alias-text-primary,#eee);box-sizing:border-box;',
   'font-family:var(--dsw-font-sans,system-ui,sans-serif)}',
   '.dshyz-bar{display:flex;align-items:center;gap:8px;flex:none;',
   'border-bottom:1px solid var(--dsw-alias-border-subtle,rgba(255,255,255,.1));',
@@ -101,7 +100,7 @@ const CSS = [
 const DICT = {
   meta: {
     title: 'Yazi',
-    description: 'Adds a Yazi row to the left navigation bar that opens the real local yazi file manager in the main panel, with the current workspace as its working directory.',
+    description: 'Adds a Yazi tab beside 对话 and 轨迹 in the session view row. Selecting it opens the real local yazi file manager in a PTY rooted at this session\'s working directory.',
   },
   nav: 'Yazi',
   panel: {
@@ -385,12 +384,13 @@ function mountYaziTerminal(options) {
 
 // ==== src/client/main.js ====
 /**
- * Browser half of the Yazi panel plugin.
+ * Browser half of the Yazi plugin.
  *
- * Registers two slots that share one id: the `sidebar.panellist` row (the duck
- * icon) and the `main` keyed page it opens. The page hosts an xterm.js terminal
- * fed by the Host's `/dsh-yazi/pty` WebSocket route, which bridges to a real PTY
- * running the local yazi.
+ * Contributes a `Yazi` tab to the Conversation view row — the same row that
+ * holds `对话` / `轨迹` / `Git` — via the `conversation.view` slot. Selecting it
+ * renders an xterm.js terminal fed by the Host's `/dsh-yazi/pty` WebSocket,
+ * which bridges to a real PTY running the local yazi in this session's
+ * working directory.
  *
  * Plain script, no JSX and no imports: the loader hands this factory the shared
  * `react`, and the returned plugin declares only the services it uses. The
@@ -405,66 +405,18 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    /** The sidebar row's icon component; the slot supplies size and active. */
-    function SidebarIcon(props) {
-      return YaziIcon({ h, size: props.size, active: props.active })
-    }
-
-    function sameSession(a, b) {
-      if (a === b) return true
-      if (a === null || b === null || a === undefined || b === undefined) return false
-      return a.sessionId === b.sessionId && a.directory === b.directory
-    }
-
-    /**
-     * The directory of the session shown in the main view.
-     *
-     * `main` slots are root-scope and receive no `sessionId`, so the active
-     * session is read from the `mainView` reference count — the idiom the
-     * shipped panels use. The live `workingDirectory` projection wins over the
-     * summary's `cwd`, because a Host move updates only the projection.
-     */
-    function selectActiveSession(state) {
-      let sessionId
-      for (const session of Object.values(state.byId)) {
-        if ((session.retainedBy && session.retainedBy.mainView) > 0) {
-          sessionId = session.id
-          break
-        }
-      }
-      if (sessionId === undefined) return null
-      const projected = state.projectionsBySession && state.projectionsBySession[sessionId]
-      const fromProjection = projected && projected.values && projected.values.workingDirectory
-      const summary = state.byId[sessionId]
-      const fromSummary = summary && summary.projectionValues && summary.projectionValues.workingDirectory
-      const candidate = (typeof fromProjection === 'string' && fromProjection)
-        || (typeof fromSummary === 'string' && fromSummary)
-        || (summary && summary.cwd)
-        || undefined
-      return {
-        sessionId,
-        directory: typeof candidate === 'string' ? candidate : undefined,
-      }
-    }
-
-    function selectWorkspacePath(state, sessionId) {
-      if (sessionId === undefined) return undefined
-      for (const workspace of state.items) {
-        if (workspace.sessionIds.indexOf(sessionId) >= 0) return workspace.path
-      }
-      return undefined
-    }
-
-    /** The terminal panel. */
-    function YaziPage(props) {
+    /** The terminal page inside the Conversation view. */
+    function YaziView(props) {
+      const sessionId = props.sessionId
+      const useProjection = props.useProjection
       const t = props.t
-      const active = props.useSessions(selectActiveSession, sameSession)
-      const sessionId = active === null ? undefined : active.sessionId
-      const directory = active === null ? undefined : active.directory
-      const workspacePath = props.useWorkspaces((state) => selectWorkspacePath(state, sessionId))
+
+      // Session-scope gives us the live workingDirectory projection directly;
+      // a Host `workspace-root/change` updates it, so it is never stale.
+      const projected = useProjection('workingDirectory')
+      const directory = typeof projected === 'string' && projected !== '' ? projected : undefined
 
       const stageRef = React.useRef(null)
-      const terminalRef = React.useRef(null)
       const [phase, setPhase] = React.useState('connecting')
       const [cwd, setCwd] = React.useState('')
       const [exitCode, setExitCode] = React.useState(null)
@@ -473,7 +425,7 @@ window.__ModuleLoader__.load({
       const [generation, setGeneration] = React.useState(0)
       const [serverEpoch, setServerEpoch] = React.useState(null)
 
-      // A Host restart rebuilds the routes, so a long-lived page must reconnect
+      // A Host restart rebuilds its routes, so a long-lived page must reconnect
       // instead of trusting a socket the new process never knew about.
       React.useEffect(() => {
         if (typeof window === 'undefined') return undefined
@@ -502,16 +454,12 @@ window.__ModuleLoader__.load({
         setExitCode(null)
         setCwd('')
 
-        const size = { cols: 100, rows: 30 }
         const terminal = mountYaziTerminal({
           stage,
           bundle,
-          query: {
-            sid: sessionId,
-            cwd: workspacePath || directory,
-            cols: size.cols,
-            rows: size.rows,
-          },
+          // No cols/rows here: the terminal fits itself to the container and
+          // reports the real size on socket open and on every resize.
+          query: { sid: sessionId, cwd: directory },
           notify(event) {
             if (event.type === 'connecting') return
             if (event.type === 'ready') {
@@ -531,13 +479,9 @@ window.__ModuleLoader__.load({
             }
           },
         })
-        terminalRef.current = terminal
 
-        return () => {
-          terminalRef.current = null
-          terminal.dispose()
-        }
-      }, [generation, sessionId, directory, workspacePath, serverEpoch])
+        return () => terminal.dispose()
+      }, [generation, sessionId, directory, serverEpoch])
 
       return h('div', { className: 'dshyz-root' }, [
         h('div', { key: 'bar', className: 'dshyz-bar' }, [
@@ -551,25 +495,14 @@ window.__ModuleLoader__.load({
             phase === 'live' ? t('panel.stateReady')
               : phase === 'error' ? t('panel.stateError')
                 : t('panel.stateConnecting')),
-          h('span', {
-            key: 'cwd',
-            className: 'dshyz-cwd',
-            title: cwd || directory || '',
-          }, cwd || directory || ''),
+          h('span', { key: 'cwd', className: 'dshyz-cwd', title: cwd || directory || '' },
+            cwd || directory || ''),
           h('button', {
             key: 'restart',
             type: 'button',
             className: 'dshyz-btn',
             onClick: () => setGeneration((n) => n + 1),
           }, t('panel.restart')),
-          h('button', {
-            key: 'kill',
-            type: 'button',
-            className: 'dshyz-btn',
-            onClick: () => {
-              if (terminalRef.current !== null) terminalRef.current.kill()
-            },
-          }, t('panel.kill')),
         ]),
         h('div', { key: 'stage', className: 'dshyz-stage' }, [
           h('div', { key: 'term', className: 'dshyz-term', ref: stageRef }),
@@ -617,20 +550,17 @@ window.__ModuleLoader__.load({
           }
         }, 'yazi: styles')
 
-        ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 2,
+        ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
+          name: 'conversation.view',
+          id: 'yazi',
+          order: 12,
+          locale: NS,
           label: () => t('nav'),
-          locale: NS,
-        }, SidebarIcon)), 'yazi: sidebar row')
-
-        ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: PANEL_ID,
-          locale: NS,
-          inject: () => ({ t }),
-        }, YaziPage)), 'yazi: page')
+        }, (props) => h(YaziView, {
+          sessionId: props.sessionId,
+          useProjection: props.useProjection,
+          t,
+        }))), 'yazi: conversation view tab')
       },
     }
   },
