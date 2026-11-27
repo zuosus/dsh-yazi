@@ -277,8 +277,12 @@ window.__ModuleLoader__.load({
             .filter((label, index, all) => typeof label === 'string' && label !== '' && all.indexOf(label) === index)
           ctx.effect(() => installPanelShortcut(window, {
             isEnabled: () => readPanelOptions(form).takeoverShortcut,
-            isVisible: () => panelFocus.current !== null,
+            // The mounted view is the most direct signal, but the selected tab
+            // is authoritative too and does not depend on mount timing: with
+            // full-screen mode or a slow render the effect may not have run yet.
+            isVisible: () => panelFocus.current !== null || selectedViewLabel(document) === tabLabels[0],
             activate: (doc) => activatePanel(doc, tabLabels),
+            select: (doc, label) => activatePanel(doc, label),
             focus: () => panelFocus.current?.(),
             document: typeof document === 'undefined' ? undefined : document,
           }), 'yazi: primary+P takeover')

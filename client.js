@@ -392,30 +392,84 @@ function installShortcutTakeover(win, onTaken) {
  * @returns Disposer removing the listener.
  */
 function installPanelShortcut(win, live) {
+  /**
+   * Label of the view the panel was entered from, or null when the panel was
+   * reached some other way. The gesture toggles: press to enter, press again
+   * to go back where the user came from.
+   */
+  let originLabel = null
+
+  const currentLabel = selectedViewLabel
+
+  let wasVisible = false
+
   const handler = (event) => {
     if (event === null || typeof event !== 'object') return
     if (event.key !== 'p' && event.key !== 'P') return
     if (event.metaKey !== true && event.ctrlKey !== true) return
     if (event.altKey === true || event.shiftKey === true) return
     if (live?.isEnabled?.() !== true) return
-    if (live?.isVisible?.() === true) {
-      // Already showing: just put the caret back in the file manager.
+
+    const visible = live?.isVisible?.() === true
+    const doc = live?.document
+    // A view change we did not perform means the remembered origin no longer
+    // describes what the user left, so drop it before acting. Only a real
+    // transition counts: the mount that follows our own activation is not the
+    // user leaving.
+    if (wasVisible && !visible) originLabel = null
+    wasVisible = visible
+
+    if (visible) {
+      // Second press: leave again when we know where from. Without a recorded
+      // origin (the panel was opened another way) staying put is the honest
+      // answer — guessing a destination would move the user somewhere they
+      // never were.
+      if (originLabel !== null && live?.select?.(doc, originLabel) === true) {
+        originLabel = null
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        return
+      }
       event.preventDefault?.()
       event.stopPropagation?.()
       live?.focus?.()
       return
     }
-    // Showing another view: switching to Yazi is the whole point of claiming the
-    // gesture. Only claim it when the tab is actually reachable, so a missing
-    // tab never swallows the shortcut without doing anything.
-    const activated = live?.activate?.(live?.document) === true
+
+    // Entering: remember the view being left so the next press can restore it.
+    const from = currentLabel(doc)
+    const activated = live?.activate?.(doc) === true
     if (activated !== true) return
+    originLabel = from
+    wasVisible = true
     event.preventDefault?.()
     event.stopPropagation?.()
     live?.onActivated?.()
   }
   win.addEventListener('keydown', handler, true)
   return () => win.removeEventListener('keydown', handler, true)
+}
+
+/**
+ * Normalize a label or label list into the candidates to match.
+ * @param labels One localized label, or several ordered by specificity.
+ * @returns A non-empty list of strings, or an empty list.
+ */
+function normalizeLabels(labels) {
+  const raw = Array.isArray(labels) ? labels : [labels]
+  return raw.filter((label) => typeof label === 'string' && label !== '')
+}
+
+/** The label of the currently selected Conversation view, or null. */
+function selectedViewLabel(doc) {
+  try {
+    const tabs = [...(doc?.querySelectorAll?.('[data-conversation-tabs] [role="tab"]') ?? [])]
+    const selected = tabs.find((tab) => tab?.getAttribute?.('aria-selected') === 'true')
+    const text = String(selected?.textContent ?? '').trim()
+    return text === '' ? null : text
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -431,7 +485,7 @@ function installPanelShortcut(win, live) {
  * @returns true when the tab is (or already was) selected.
  */
 function activatePanel(doc, labels) {
-  const wanted = Array.isArray(labels) ? labels.filter((label) => typeof label === 'string' && label !== '') : []
+  const wanted = normalizeLabels(labels)
   if (wanted.length === 0) return false
   let tabs = []
   try {
@@ -1000,8 +1054,12 @@ window.__ModuleLoader__.load({
             .filter((label, index, all) => typeof label === 'string' && label !== '' && all.indexOf(label) === index)
           ctx.effect(() => installPanelShortcut(window, {
             isEnabled: () => readPanelOptions(form).takeoverShortcut,
-            isVisible: () => panelFocus.current !== null,
+            // The mounted view is the most direct signal, but the selected tab
+            // is authoritative too and does not depend on mount timing: with
+            // full-screen mode or a slow render the effect may not have run yet.
+            isVisible: () => panelFocus.current !== null || selectedViewLabel(document) === tabLabels[0],
             activate: (doc) => activatePanel(doc, tabLabels),
+            select: (doc, label) => activatePanel(doc, label),
             focus: () => panelFocus.current?.(),
             document: typeof document === 'undefined' ? undefined : document,
           }), 'yazi: primary+P takeover')

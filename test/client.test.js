@@ -661,3 +661,145 @@ test('the shortcut switch explains that DSH own binding must be cleared', () => 
   assert.match(note, /工作区文件|Workspace Files/i)
   assert.match(note, /清除|clear/i)
 })
+
+/** Tab row where click() moves the selection, like DSH's own React tabs. */
+function makeLiveTabs(labels, selectedIndex) {
+  const buttons = labels.map((label, index) => ({
+    label,
+    attrs: { 'aria-selected': index === selectedIndex ? 'true' : 'false' },
+    clicks: 0,
+    click() {
+      buttons.forEach((button, at) => { button.attrs['aria-selected'] = at === index ? 'true' : 'false' })
+      this.clicks += 1
+    },
+    getAttribute(name) { return this.attrs[name] ?? null },
+    get textContent() { return label },
+  }))
+  const document = {
+    querySelectorAll: (selector) =>
+      selector === '[data-conversation-tabs] [role="tab"]' ? buttons : [],
+    querySelector: () => ({ querySelectorAll: () => buttons }),
+  }
+  return { buttons, document, selected: () => buttons.findIndex((button) => button.attrs['aria-selected'] === 'true') }
+}
+
+test('the shortcut returns to the tab it came from on a second press', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  const { buttons, document, selected } = makeLiveTabs(['对话', '轨迹', 'Yazi'], 0)
+  const live = { visible: false }
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => live.visible,
+    activate: (doc) => {
+      const ok = context.activatePanel(doc, ['Yazi'])
+      if (ok) live.visible = true
+      return ok
+    },
+    select: (doc, label) => context.activatePanel(doc, label),
+    focus: () => {},
+    document,
+  })
+  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => {}, stopPropagation: () => {} })
+
+  press()
+  assert.equal(selected(), 2, 'first press enters Yazi')
+  // The view mount flips isVisible; emulate that before the second press.
+  live.visible = true
+  press()
+  assert.equal(selected(), 0, 'second press returns to the originating tab')
+  assert.equal(buttons[2].clicks, 1, 'Yazi is entered once, not re-clicked on the way out')
+})
+
+test('a manual switch away clears the remembered tab', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  const { document, selected } = makeLiveTabs(['对话', '轨迹', 'Yazi'], 0)
+  const live = { visible: false }
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => live.visible,
+    activate: (doc) => {
+      const ok = context.activatePanel(doc, ['Yazi'])
+      if (ok) live.visible = true
+      return ok
+    },
+    select: (doc, label) => context.activatePanel(doc, label),
+    focus: () => {},
+    document,
+  })
+  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => {}, stopPropagation: () => {} })
+
+  press()
+  assert.equal(selected(), 2)
+  // The user clicks 轨迹 by hand; the remembered origin must not survive it.
+  context.activatePanel(document, ['轨迹'])
+  live.visible = false
+  press()
+  assert.equal(selected(), 2, 'a later press enters Yazi again')
+  live.visible = true
+  press()
+  assert.equal(selected(), 1, 'it returns to the tab the user had chosen manually')
+})
+
+test('the toggle does nothing when the stored origin tab is gone', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  const { document, selected, buttons } = makeLiveTabs(['对话', 'Yazi'], 0)
+  const live = { visible: false }
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => live.visible,
+    activate: (doc) => {
+      const ok = context.activatePanel(doc, ['Yazi'])
+      if (ok) live.visible = true
+      return ok
+    },
+    select: (doc, label) => context.activatePanel(doc, label),
+    focus: () => {},
+    document,
+  })
+  const press = () => listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => {}, stopPropagation: () => {} })
+  press()
+  live.visible = true
+  // Drop the origin tab from the row, as a layout change would.
+  buttons.shift()
+  const before = selected()
+  press()
+  assert.equal(selected(), before, 'staying in Yazi beats jumping to a guessed tab')
+})
+
+test('a press inside the panel does not leave it when no origin was recorded', () => {
+  const context = loadAssets({})
+  const listeners = []
+  const win = { addEventListener: (t, fn) => listeners.push({ fn }), removeEventListener: () => {} }
+  const { document, selected } = makeLiveTabs(['对话', 'Yazi'], 1)
+  let focused = 0
+  context.installPanelShortcut(win, {
+    isEnabled: () => true,
+    isVisible: () => true,
+    activate: () => true,
+    focus: () => { focused += 1 },
+    document,
+  })
+  listeners[0].fn({ key: 'p', metaKey: true, altKey: false, shiftKey: false,
+    preventDefault: () => {}, stopPropagation: () => {} })
+  assert.equal(selected(), 1, 'opened directly: stay put')
+  assert.equal(focused, 1, 'and focus the file manager')
+})
+
+
+test('selectedViewLabel reports the active tab, or null without a row', () => {
+  const context = loadAssets({})
+  const live = makeLiveTabs(['对话', '轨迹', 'Yazi'], 2)
+  assert.equal(context.selectedViewLabel(live.document), 'Yazi')
+  assert.equal(context.selectedViewLabel(undefined), null)
+  const empty = { querySelectorAll: () => [] }
+  assert.equal(context.selectedViewLabel(empty), null)
+})
