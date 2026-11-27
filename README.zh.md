@@ -4,7 +4,11 @@
 
 在会话顶部的视图 tab 行（`对话` 和 `轨迹` 旁边）新增一个 **Yazi** 标签，通过
 `conversation.view` 插槽注入。选中后会打开一个真正的 PTY，在里头运行本机的
-`yazi` 文件管理器，工作目录为当前会话的 workingDirectory。
+`yazi` 文件管理器，工作目录为**该会话所属的工作区路径**。
+
+这里刻意不用会话的实时 workingDirectory：进入 worktree 会把那个目录移动成
+`<checkout>/.agents/worktrees/<name>`，而项目本身仍是工作区路径。面板是项目的
+视图，所以打开工作区；实时目录只在会话没有工作区记录时兜底。
 
 ## 工作原理
 

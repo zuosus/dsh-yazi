@@ -172,6 +172,31 @@ test('the view component forwards sessionId, useProjection and t to YaziView', (
   assert.equal(typeof element.props.t, 'function')
 })
 
+test('the toolbar never claims a worktree checkout as its root', () => {
+  const { plugin } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  const component = viewRegistration(bag).component
+  // A session that entered a worktree has this as its live projection. The
+  // panel is a file manager for the project, and the Host resolves that
+  // itself, so nothing on screen may present the checkout as the root.
+  const worktree = '/repo/.agents/worktrees/wiki'
+  const wrapper = component({ sessionId: 's1', useProjection: () => worktree })
+  const rendered = wrapper.type(wrapper.props)
+  const texts = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (typeof node.children === 'string') texts.push(node.children)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    for (const value of Object.values(node.props ?? {})) {
+      if (typeof value === 'string') texts.push(value)
+    }
+  }
+  walk(rendered)
+  assert.equal(texts.some((text) => text.includes('.agents/worktrees')), false,
+    'the worktree path must not be rendered as the panel root')
+})
+
 test('the tab label and error text resolve to real translations, not raw keys', () => {
   const { plugin } = loadPlugin()
   const bag = { registrations: [], injected: [], locales: [], disposers: [], activeLocale: 'en' }

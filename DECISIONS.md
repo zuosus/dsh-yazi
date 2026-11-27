@@ -1,6 +1,35 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-027 2026-11-27 ⛔️ 进入 worktree 后 yazi 仍打开工作区路径（取代: DEC-004 的解析顺序）
+
+用户报告：会话当场处于 worktree 时，yazi 打开的是 worktree 目录，这是错的，应该打开工作区自身的路径。
+
+- **根因**：DEC-004 的阶梯把 `workingDirectory.get(session)` 放在最前。`enter_worktree` 正是通过
+  `workingDirectory.set` 发布 `workspace-root/change` 来移动会话目录的（见 worktrees 子系统文档：
+  "the Session's directory is moved ... through ctx.workingDirectory.set"），所以实时投影天然等于
+  `<checkout>/.agents/worktrees/<name>`，结果 yazi 的根目录跟着落进了 checkout。
+- **为什么"工作区路径"能代表项目**：worktree 文档明确写着进入 checkout "does not change the Session's
+  original project"，而 `SessionHeader.cwd` 与 `Workspace.sessionIds` 都锚定在这个原始项目上。因此
+  工作区路径不是猜出来的——它就是 header 语义的直接读法。
+- **新阶梯**：`workspaceRegistry` 中把该 session 记在 `sessionIds` 里的工作区 `path` → `header.cwd`
+  → 实时 `workingDirectory` → 客户端 hint → 首个已注册工作区 → `defaultDirectory`，逐级仍校验目录存在且是目录。
+  前两级都指向项目；实时投影降级为"两者都没有"时的兜底，这正是 worktree 不再成为根目录的原因。
+- **归属用 `sessionIds`，不按路径形状猜**：先写的版本用 `path.startsWith(<ws> + '/.agents/worktrees/')`
+  识别 checkout，但那把 `directory` 配置、名字前缀等实现细节硬编码进插件。`Workspace.sessionIds`
+  是注册表的正式记账，且 `list()` 返回时已按规范化的 header 索引过滤过，直接用它更准也更稳。
+  `sessionId` 还必须在**没有活动 Session** 时也参与判断：`ctx.sessions.get()` 只回答 live 会话，
+  冷会话重新打开时若只依赖它就会退回实时投影、又落回 worktree。
+- **客户端不再上报实时目录**：面板原来把 `cwd: <workingDirectory 投影>` 当 hint 发过去，并在工具栏
+  把这个投影当根目录显示。Host 已能自己解析，hint 现在是多余且误导的信息源，删除；工具栏只显示
+  Host 实际打开的目录（`hello.cwd`），避免"显示 worktree、实际打开工作区"这种自相矛盾的画面。
+  投影仍保留在 effect 依赖里，仅作为"目录移动了，重新解析一次"的触发信号。
+- **兜底行为**：工作区目录被删、会话没有登记工作区时，仍逐级回退到 header、实时目录，不会出现
+  "因为找不到工作区就不开面板"。原有 10 条阶梯用例全部保留并通过。
+- 测试：新增 `test/workspace.test.js`（6 条，归属判定）、`test/cwd.test.js` 5 条阶梯用例、
+  `test/route.test.js` 3 条用真实临时目录跑 `makeDirectoryResolver` 的集成用例、client 1 条
+  "工具栏不得把 worktree 当根目录"。全部 184 条通过；红→绿已逐条确认（先红后改）。
+
 ## DEC-026 2026-11-27 增加匿名安装 + DAU 统计，详情页默认开启的同意开关
 
 用户要求：增加插件安装和 DAU 统计；详情页增加统计选项，默认打开，由用户选择是否同意匿名统计；上报服务端地址与 ../dsh-decision-engine 相同。

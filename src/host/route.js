@@ -5,6 +5,7 @@
 import { stat } from 'node:fs/promises'
 import { createHandshakeResponse, encodeFrame, OPCODES } from './websocket.js'
 import { resolveYaziDirectory } from './cwd.js'
+import { makeWorkspaceFinder } from './workspace.js'
 
 export const UPGRADE_PATH = '/dsh-yazi/pty'
 
@@ -22,9 +23,15 @@ function httpError(socket, status, reason) {
 
 /**
  * Build the Host-side cwd resolver from plugin context services.
+ *
+ * The workspace lookup comes first so a session that entered a worktree still
+ * gets the project it belongs to: `workingDirectory` moves with that entry and
+ * would otherwise root the panel inside `.agents/worktrees/<name>`.
+ *
  * @param ctx Host plugin context (sessions/workingDirectory/workspaceRegistry).
  */
 export function makeDirectoryResolver(ctx) {
+  const findWorkspace = makeWorkspaceFinder(ctx.workspaceRegistry)
   return async function resolve(request) {
     const check = async (path) => {
       try {
@@ -37,6 +44,7 @@ export function makeDirectoryResolver(ctx) {
     return resolveYaziDirectory({
       getSession: (id) => ctx.sessions?.get?.(id),
       getWorkingDirectory: (session) => ctx.workingDirectory?.get(session),
+      findWorkspace,
       listWorkspaces: () => ctx.workspaceRegistry?.list?.() ?? [],
       stat: check,
       defaultDirectory: ctx.workingDirectory?.defaultDirectory ?? process.cwd(),

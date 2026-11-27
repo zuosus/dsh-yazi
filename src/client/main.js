@@ -27,10 +27,12 @@ window.__ModuleLoader__.load({
       const t = props.t
       const form = props.form
 
-      // Session-scope gives us the live workingDirectory projection directly;
-      // a Host `workspace-root/change` updates it, so it is never stale.
+      // The live workingDirectory projection moves into a worktree checkout,
+      // which is not what this panel shows: it is a file manager for the
+      // project. The Host resolves that from the workspace registry, so the
+      // projection is not used as a path — only as a re-open trigger, because a
+      // directory move is when the resolved project may need re-checking.
       const projected = useProjection('workingDirectory')
-      const directory = typeof projected === 'string' && projected !== '' ? projected : undefined
 
       const stageRef = React.useRef(null)
       const [phase, setPhase] = React.useState('connecting')
@@ -109,7 +111,9 @@ window.__ModuleLoader__.load({
             bundle,
             // No cols/rows here: the terminal fits itself to the container and
             // reports the real size on socket open and on every resize.
-            query: { sid: sessionId, cwd: directory },
+            // No cwd hint: the Host reads the session's workspace itself. A
+            // hint from here would be the live directory, i.e. the worktree.
+            query: { sid: sessionId },
             notify(event) {
               if (event.type === 'connecting') return
               if (event.type === 'ready') {
@@ -141,7 +145,7 @@ window.__ModuleLoader__.load({
           focusRef.current = null
           terminal.dispose()
         }
-      }, [generation, sessionId, directory, serverEpoch])
+      }, [generation, sessionId, projected, serverEpoch])
 
       return h('div', { className: 'dshyz-root' }, [
         h('div', { key: 'bar', className: 'dshyz-bar' }, [
@@ -155,8 +159,9 @@ window.__ModuleLoader__.load({
             phase === 'live' ? t('panel.stateReady')
               : phase === 'error' ? t('panel.stateError')
                 : t('panel.stateConnecting')),
-          h('span', { key: 'cwd', className: 'dshyz-cwd', title: cwd || directory || '' },
-            cwd || directory || ''),
+          // Only the directory the Host actually opened: showing the phrased
+          // projection would claim a root the panel never used.
+          h('span', { key: 'cwd', className: 'dshyz-cwd', title: cwd }, cwd),
           h('button', {
             key: 'restart',
             type: 'button',

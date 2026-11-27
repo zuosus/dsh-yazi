@@ -1,6 +1,21 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-022 2026-11-27 workingDirectory 不是"项目"，它是会被 Host 移动的游标
+
+把 `ctx.workingDirectory.get(session)` 当作"这个会话的项目目录"来用，会在会话进入 worktree 后
+立刻出错：`enter_worktree` 就是通过 `workingDirectory.set` 发布 `workspace-root/change` 来移动这个
+目录的，所以它读到的是 `<checkout>/.agents/worktrees/<name>`。真正的项目锚点是
+`SessionHeader.cwd` 与 `Workspace.sessionIds`（worktree 文档写明进入 checkout "does not change the
+Session's original project"）。凡是"要展示/打开用户的项目"的地方，先读归属，再考虑这个游标。
+
+## LES-023 2026-11-27 ctx.sessions.get() 只回答活动会话，冷会话会静默走兜底
+
+`ctx.sessions.get(id)` 在会话没挂载时返回 `undefined`。把目录解析整段写在 `if (session !== undefined)`
+里，看起来只是"少一个候选"，实际是冷会话重新打开时跳过工作区归属、退回实时投影，于是又打开 worktree——
+表现和没修一样，但单元测试如果都传活会话就永远发现不了。判断归属时把 `sessionId` 单独传下去，
+不要寄生于 session 对象是否可取。
+
 ## LES-020 2026-11-27 Schemastery 这个版本没有 z.literal，枚举要用 z.const
 
 照现代 schema 库的直觉写 `z.union([z.literal('off'), ...])`，运行期直接 `TypeError: z.literal is not a function`，整个 Host 模块加载失败、所有测试一次性红掉。该版本（`schemastery 3.19.0`）的枚举常量叫 `z.const('off')`。另外 `Schema['~standard'].validate()` 要传**整个字段对象**（`{ telemetryLevel: 'off' }`），不能把单个值传进去——单独调用 `z.string().validate({})` 会误报 "expected string but got {}"，让人以为 schema 写错了。

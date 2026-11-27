@@ -6,8 +6,13 @@
 
 Adds a **Yazi** tab to the session's view tab row — beside `对话` and `轨迹` —
 via the `conversation.view` slot. Selecting it renders the real local `yazi`
-file manager in a genuine PTY, rooted at the current session's working
-directory.
+file manager in a genuine PTY, rooted at the workspace the session belongs to.
+
+That is deliberately **not** the session's live working directory: entering a
+worktree moves that directory into `<checkout>/.agents/worktrees/<name>`, while
+the project itself stays the workspace path. The panel is a view of the
+project, so it opens the workspace; the live directory is only a fallback for a
+session with no workspace record.
 
 ## How it works
 
@@ -95,8 +100,9 @@ to the same collector `dsh-decision-engine` uses (`https://dsh.zuos.us/api/e`):
 - yazi reads your own `~/.config/yazi`. If that configuration has an error,
   yazi's own error dialog appears inside the panel — that text comes from yazi,
   not from this plugin.
-- The panel shows the directory it actually opened, so a silently substituted
-  directory is visible rather than assumed.
+- The panel toolbar shows the directory it actually opened, so a silently
+  substituted directory is visible rather than assumed. It never shows the
+  live working directory, which can differ when a worktree is checked out.
 
 ## Development
 

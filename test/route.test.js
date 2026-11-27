@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { registerYaziRoute, UPGRADE_PATH } from '../src/host/route.js'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerYaziRoute, makeDirectoryResolver, UPGRADE_PATH } from '../src/host/route.js'
 import { FrameParser } from '../src/host/websocket.js'
 
 function fakeSocket() {
@@ -211,4 +214,66 @@ test('the route records the failure stage and reason', async () => {
   const failure = diagnostics.find((line) => line.stage === 'failed')
   assert.ok(failure, 'must record a failure stage')
   assert.match(failure.detail, /no usable working directory/)
+})
+
+// --- makeDirectoryResolver: the Host wiring around the cwd ladder ---
+
+/**
+ * Build the context `makeDirectoryResolver` reads, over a real temp tree so the
+ * resolver's own `stat` runs unmodified. Layout: <root>/repo plus an optional
+ * <root>/repo/.agents/worktrees/wiki checkout.
+ */
+async function resolverTree({ withWorktree = true } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'yazi-resolver-'))
+  const repo = join(root, 'repo')
+  await mkdir(repo, { recursive: true })
+  let worktree
+  if (withWorktree) {
+    worktree = join(repo, '.agents', 'worktrees', 'wiki')
+    await mkdir(worktree, { recursive: true })
+  }
+  const context = ({ session, workspaces = [], live }) => ({
+    sessions: { get: (id) => (id === 'sess-1' ? session : undefined) },
+    workingDirectory: { get: () => live, defaultDirectory: join(root, 'fallback') },
+    workspaceRegistry: { list: () => workspaces },
+  })
+  return { root, repo, worktree, context }
+}
+
+test('a session inside a worktree resolves to the workspace path', async () => {
+  const tree = await resolverTree()
+  const ctx = tree.context({
+    session: { header: { cwd: tree.repo } },
+    workspaces: [{ path: tree.repo, sessionIds: ['sess-1'] }],
+    live: tree.worktree,
+  })
+  const resolved = await makeDirectoryResolver(ctx)({ sessionId: 'sess-1' })
+  assert.equal(resolved.path, tree.repo)
+  assert.equal(resolved.source, 'ownership')
+  await rm(tree.root, { recursive: true, force: true })
+})
+
+test('a worktree session with no registry account still resolves to the project', async () => {
+  const tree = await resolverTree()
+  const ctx = tree.context({
+    session: { header: { cwd: tree.repo } },
+    workspaces: [{ path: tree.repo, sessionIds: [] }],
+    live: tree.worktree,
+  })
+  const resolved = await makeDirectoryResolver(ctx)({ sessionId: 'sess-1' })
+  assert.equal(resolved.path, tree.repo)
+  await rm(tree.root, { recursive: true, force: true })
+})
+
+test('without any workspace the live directory is used', async () => {
+  const tree = await resolverTree()
+  const ctx = tree.context({
+    session: { header: {} },
+    workspaces: [],
+    live: tree.worktree,
+  })
+  const resolved = await makeDirectoryResolver(ctx)({ sessionId: 'sess-1' })
+  assert.equal(resolved.path, tree.worktree)
+  assert.equal(resolved.source, 'session')
+  await rm(tree.root, { recursive: true, force: true })
 })
