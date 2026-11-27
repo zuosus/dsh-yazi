@@ -1,5 +1,9 @@
 # dsh-yazi
 
+![dsh-yazi hero](./hero-yazi.png)
+
+[中文文档](./README.zh.md)
+
 Adds a **Yazi** tab to the session's view tab row — beside `对话` and `轨迹` —
 via the `conversation.view` slot. Selecting it renders the real local `yazi`
 file manager in a genuine PTY, rooted at the current session's working
