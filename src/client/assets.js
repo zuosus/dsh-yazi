@@ -114,7 +114,7 @@ const EN = {
 const ZH = {
   'meta.title': 'Yazi',
   'meta.description': '在会话顶部的「对话」「轨迹」旁新增 Yazi 标签，点击后在以当前会话工作目录为根的真实本机 yazi 文件管理器中操作。',
-  nav: 'Yazi(鸭子)',
+  nav: 'Yazi',
   'panel.title': 'Yazi 文件管理器',
   'panel.directory': '目录',
   'panel.stateConnecting': '连接中…',
