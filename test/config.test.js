@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeConfig } from '../index.js'
+import { normalizeConfig, makeExecutableResolver } from '../index.js'
 
 test('normalizeConfig falls back to the defaults', () => {
   const config = normalizeConfig()
@@ -59,4 +59,40 @@ test('normalizeConfig filters non-string extra args', () => {
 test('normalizeConfig keeps idleMinutes at zero (reaper disabled)', () => {
   const config = normalizeConfig({ idleMinutes: 0 })
   assert.equal(config.idleMinutes, 0)
+})
+
+test('executable resolver falls back to Homebrew paths when PATH misses yazi', async () => {
+  const attempts = []
+  const resolveExecutable = async (name) => {
+    attempts.push(name)
+    throw new Error(`subprocess-local: command ${JSON.stringify(name)} was not found on PATH`)
+  }
+  const stat = async (path) => {
+    if (path === '/opt/homebrew/bin/yazi') return { isFile: () => true }
+    const error = new Error('ENOENT')
+    error.code = 'ENOENT'
+    throw error
+  }
+  const resolve = makeExecutableResolver({ resolveExecutable, stat, yaziPath: 'yazi' })
+  assert.equal(await resolve(), '/opt/homebrew/bin/yazi')
+  assert.equal(attempts[0], 'yazi')
+})
+
+test('executable resolver honours an explicit configured absolute path', async () => {
+  const attempts = []
+  const resolveExecutable = async (name) => { attempts.push(name); return name }
+  const resolve = makeExecutableResolver({
+    resolveExecutable,
+    stat: async () => ({ isFile: () => true }),
+    yaziPath: '/usr/local/bin/yazi',
+  })
+  assert.equal(await resolve(), '/usr/local/bin/yazi')
+  assert.deepEqual(attempts, ['/usr/local/bin/yazi'])
+})
+
+test('executable resolver surfaces the original error when no fallback exists', async () => {
+  const resolveExecutable = async () => { throw new Error('PATH lookup failed') }
+  const stat = async () => { const error = new Error('ENOENT'); error.code = 'ENOENT'; throw error }
+  const resolve = makeExecutableResolver({ resolveExecutable, stat, yaziPath: 'yazi' })
+  await assert.rejects(resolve(), /PATH lookup failed/)
 })

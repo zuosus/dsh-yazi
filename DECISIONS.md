@@ -2,6 +2,21 @@
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
 
+## DEC-014 2026-11-27 GUI 应用 PATH 缺 Homebrew：yazi 用绝对路径回退
+
+macOS 从 Finder 启动的 GUI 应用只继承 `/usr/bin:/bin` 之类最小 PATH，不含
+`/opt/homebrew/bin`。`ctx.subprocess.resolveExecutable('yazi')` 走 DSH 的
+scrubbed PATH，因此即使 `command -v yazi` 有值，插件里仍报 `not found on PATH`。
+修复：`makeExecutableResolver` 在 PATH 查找失败且配置的是裸命令名时，探测
+标准安装路径（`/opt/homebrew/bin/yazi`、`/usr/local/bin/yazi`）。显式配置的
+绝对路径失败时不回退，保持配置错误可见。
+
+## DEC-015 2026-11-27 所有失败路径都要带 detail
+
+`终端不可用` 只说明进入 error 阶段，无法定位。socket close/error（含 1006、
+认证 401/503）、xterm 加载、mount 同步抛错现在都把真实原因作为 detail 显示在
+面板中央。这样任何后续「连不上」都能直接看到底层原因，不再反复猜。
+
 ## DEC-012 2026-11-27 locale 字典必须按 locale 分组 + 扁平点号 key
 
 Bug：tab 标题显示 `nav`，错误提示显示 `panel.errorGeneric`（原始 key）。根因是

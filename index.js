@@ -13,6 +13,7 @@
  * would be useless. The route requires authentication and only ever spawns the
  * configured yazi binary.
  */
+import { stat } from 'node:fs/promises'
 import { YaziSessions } from './src/host/pty.js'
 import { registerYaziRoute, makeDirectoryResolver } from './src/host/route.js'
 
@@ -58,6 +59,42 @@ export function normalizeConfig(raw = {}) {
 }
 
 /**
+ * Common install locations used when the bare `yazi` name is not on PATH.
+ * A macOS GUI app launched from Finder inherits a minimal PATH (usually just
+ * /usr/bin:/bin) that omits Homebrew, even though yazi is installed there.
+ */
+const Yazi_FALLBACKS = [
+  '/opt/homebrew/bin/yazi',  // Apple Silicon Homebrew
+  '/usr/local/bin/yazi',     // Intel Homebrew / manual install
+]
+
+/**
+ * Build a resolver that first asks DSH's subprocess service and, when a bare
+ * command name is not on PATH, probes the standard absolute install paths.
+ * An explicit configured path is never second-guessed.
+ */
+export function makeExecutableResolver({ resolveExecutable, stat, yaziPath }) {
+  return async function resolve() {
+    try {
+      return await resolveExecutable(yaziPath)
+    } catch (error) {
+      // Only fall back for a bare command name; an explicit path that fails
+      // should stay a loud configuration error.
+      if (yaziPath.includes('/')) throw error
+      for (const candidate of Yazi_FALLBACKS) {
+        try {
+          const info = await stat(candidate)
+          if (typeof info?.isFile === 'function' ? info.isFile() : true) return candidate
+        } catch {
+          // Not installed here; try the next location.
+        }
+      }
+      throw error
+    }
+  }
+}
+
+/**
  * Attach the upgrade route and the PTY registry to the plugin context.
  * @param {import('@deepseek-ai/cordis').Context} ctx The Host plugin context.
  * @param {object} config The patch row's config (see normalizeConfig).
@@ -66,8 +103,13 @@ export function apply(ctx, config) {
   const options = normalizeConfig(config)
 
   ctx.effect(() => {
+    const resolveExecutable = makeExecutableResolver({
+      resolveExecutable: (name) => ctx.subprocess.resolveExecutable(name),
+      stat,
+      yaziPath: options.yaziPath,
+    })
     const spawnTerminal = async (spec) => {
-      const executable = await ctx.subprocess.resolveExecutable(options.yaziPath)
+      const executable = await resolveExecutable()
       return ctx.subprocess.spawnTerminal({
         ...spec,
         argv: [executable, ...options.extraArgs],

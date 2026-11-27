@@ -2,6 +2,12 @@
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
 
+## LES-011 2026-11-27 shell 里能跑不代表 GUI 子进程找得到
+
+`command -v yazi` 在终端里返回 `/opt/homebrew/bin/yazi`，但 DSH 作为 GUI 应用
+从 Finder 启动时子进程 PATH 没有 Homebrew 目录。凡是插件要通过 PATH 启动外部
+二进制，都要准备绝对路径回退，或让用户显式配置绝对路径。
+
 ## LES-009 2026-11-27 界面显示原始 i18n key 说明字典根本没注册上
 
 看到 `nav` / `panel.errorGeneric` 这种原始 key，第一反应是「少翻译」，实际是
