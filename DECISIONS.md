@@ -63,3 +63,14 @@ xterm 付执行成本。
 
 xterm 不持久化屏幕，重连只拿到新输出会留一片空白。重连后向 PTY 发一次
 `cols-1` 再发回 `cols`，`SIGWINCH` 会令 yazi 整屏重绘。
+
+## DEC-009 2026-11-27 客户端拆成 assets / terminal / main 三段再拼接
+
+`main.js` 一度涨到 494 行，逼近 500 行硬上限。拆成三块后每块都在 300 行内：
+`assets.js`（样式、词典、鸭子、URL/翻译助手）、`terminal.js`（xterm 挂载 + WS 协议
+处理 + fit/teardown，无 React 依赖）、`main.js`（React 组件与插槽注册）。
+
+真正的收益不是行数，而是**可测性**：`terminal.js` 不依赖 React 和真实 DOM，用假
+WebSocket 与假 Terminal 就能覆盖消息路由（hello/error/exit/resync、二进制写入、
+关闭语义、dispose 幂等），这部分逻辑以前完全没被覆盖。构建脚本按顺序拼接四个
+源文件，任何一段出现 `import`／`export` 都会让构建失败。

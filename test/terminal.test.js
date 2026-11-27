@@ -1,0 +1,233 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
+const SOURCE = readFileSync(join(ROOT, 'src', 'client', 'terminal.js'), 'utf8')
+
+/** Load terminal.js plus a socketUrl stub into a fresh context. */
+function loadTerminal() {
+  const context = { console }
+  context.globalThis = context
+  vm.createContext(context)
+  vm.runInContext(
+    'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' + SOURCE,
+    context,
+    { filename: 'terminal.js' },
+  )
+  return context
+}
+
+function fakeTerminal() {
+  const written = []
+  let dataHandler = null
+  return {
+    cols: 100,
+    rows: 30,
+    written,
+    opened: null,
+    dataHandlerRef: () => dataHandler,
+    open(stage) { this.opened = stage },
+    loadAddon() {},
+    onData(fn) { dataHandler = fn; return { dispose() {} } },
+    write(chunk) { written.push(chunk) },
+    dispose() { this.disposed = true },
+  }
+}
+
+function fakeFit() {
+  return {
+    fit() { this.fitted = (this.fitted ?? 0) + 1 },
+  }
+}
+
+function harness() {
+  const sockets = []
+  const timers = []
+  const observed = []
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      sockets.push(this)
+    }
+    send(payload) { this.sent.push(payload) }
+    close() { this.readyState = 3 }
+  }
+  const term = fakeTerminal()
+  const win = {
+    WebSocket: FakeWebSocket,
+    ResizeObserver: class {
+      constructor(cb) { this.cb = cb }
+      observe(stage) { observed.push(stage) }
+      disconnect() { this.disconnected = true }
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    clearTimeout() {},
+    setTimeout(fn) { timers.push(fn); return timers.length },
+  }
+  const context = loadTerminal()
+  const events = []
+  const bundle = {
+    Terminal: function Terminal() { return term },
+    FitAddon: function FitAddon() { return fakeFit() },
+    css: '',
+  }
+  const handle = context.mountYaziTerminal({
+    stage: { id: 'stage' },
+    bundle,
+    query: { sid: 's1', cols: 100, rows: 30 },
+    // Normalize across the vm realm boundary so deepStrictEqual compares
+    // plain host-realm data instead of failing on differing prototypes.
+    notify: (event) => events.push(JSON.parse(JSON.stringify(event))),
+    win,
+  })
+  return { handle, socket: sockets[0], sockets, events, term, win, timers }
+}
+
+test('mount opens the terminal, observes the stage and announces connecting', () => {
+  const { events, term } = harness()
+  assert.equal(term.opened.id, 'stage')
+  assert.deepEqual(events, [{ type: 'connecting' }])
+})
+
+test('opening the socket syncs the size', () => {
+  const { socket, term } = harness()
+  socket.readyState = 1
+  socket.onopen()
+  const sent = socket.sent.map((s) => JSON.parse(s))
+  assert.deepEqual(sent, [{ t: 'size', cols: term.cols, rows: term.rows }])
+})
+
+test('a hello message reports ready with the directory and source', () => {
+  const { socket, events } = harness()
+  socket.readyState = 1
+  socket.onmessage({ data: JSON.stringify({ t: 'hello', cwd: '/workspace', source: 'session' }) })
+  assert.deepEqual(events.at(-1), { type: 'ready', cwd: '/workspace', source: 'session' })
+})
+
+test('binary frames are written to the terminal as bytes', () => {
+  const { socket, term } = harness()
+  const payload = Uint8Array.from([27, 91, 63, 49, 48, 52, 57, 104]).buffer
+  socket.onmessage({ data: payload })
+  assert.equal(term.written.length, 1)
+  assert.deepEqual([...term.written[0]], [27, 91, 63, 49, 48, 52, 57, 104])
+})
+
+test('an error message maps not-found to the install hint', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'error', kind: 'not-found' }) })
+  assert.deepEqual(events.at(-1), { type: 'error', kind: 'not-found' })
+})
+
+test('an unknown error kind collapses to generic', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'error', kind: 'no-directory' }) })
+  assert.deepEqual(events.at(-1), { type: 'error', kind: 'generic' })
+})
+
+test('an exit message reports the exit code', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'exit', code: 3 }) })
+  assert.deepEqual(events.at(-1), { type: 'exit', code: 3 })
+})
+
+test('an exit without a numeric code reports null', () => {
+  const { socket, events } = harness()
+  socket.onmessage({ data: JSON.stringify({ t: 'exit', code: 'boom' }) })
+  assert.deepEqual(events.at(-1), { type: 'exit', code: null })
+})
+
+test('a resync message asks for a one-column detour then the real size', () => {
+  const { socket, timers, term } = harness()
+  socket.readyState = 1
+  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 100, rows: 30 }) })
+  const first = JSON.parse(socket.sent.at(-1))
+  assert.deepEqual(first, { t: 'size', cols: 99, rows: 30 })
+  // The real size follows on the scheduled timer.
+  timers.at(-1)()
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 100, rows: 30 })
+  assert.ok(term.cols === 100)
+})
+
+test('a resync with non-integer dimensions is ignored', () => {
+  const { socket } = harness()
+  socket.readyState = 1
+  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 'wide', rows: null }) })
+  assert.equal(socket.sent.length, 0)
+})
+
+test('malformed control JSON is ignored rather than thrown', () => {
+  const { socket, events } = harness()
+  assert.doesNotThrow(() => socket.onmessage({ data: 'not json' }))
+  assert.doesNotThrow(() => socket.onmessage({ data: 'null' }))
+  assert.doesNotThrow(() => socket.onmessage({ data: '42' }))
+  assert.deepEqual(events, [{ type: 'connecting' }])
+})
+
+test('keystrokes from the terminal are sent as input frames', () => {
+  const { term, socket } = harness()
+  socket.readyState = 1
+  term.dataHandlerRef()('q')
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'in', d: 'q' })
+})
+
+test('input is dropped while the socket is not open', () => {
+  const { term, socket } = harness()
+  socket.readyState = 0
+  term.dataHandlerRef()('q')
+  assert.equal(socket.sent.length, 0)
+})
+
+test('kill asks the host to terminate the PTY', () => {
+  const { handle, socket } = harness()
+  socket.readyState = 1
+  handle.kill()
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'kill' })
+})
+
+test('a close before the greeting is an error, after it a plain close', () => {
+  const before = harness()
+  before.socket.onclose({ code: 1006 })
+  assert.deepEqual(before.events.at(-1), { type: 'error', kind: 'generic' })
+
+  const after = harness()
+  after.socket.onmessage({ data: JSON.stringify({ t: 'hello', cwd: '/w', source: 'session' }) })
+  after.socket.onclose({ code: 1000 })
+  assert.deepEqual(after.events.at(-1), { type: 'closed' })
+})
+
+test('a socket error before the greeting reports an error', () => {
+  const { socket, events } = harness()
+  socket.onerror()
+  assert.deepEqual(events.at(-1), { type: 'error', kind: 'generic' })
+})
+
+test('dispose tears everything down once and ignores later events', () => {
+  const { handle, socket, term, win } = harness()
+  handle.dispose()
+  assert.equal(term.disposed, true)
+  assert.equal(socket.readyState, 3)
+  // A second dispose must not throw or double-dispose.
+  assert.doesNotThrow(() => handle.dispose())
+  // Events arriving after disposal are ignored.
+  const before = socket.sent.length
+  socket.onmessage({ data: JSON.stringify({ t: 'exit', code: 1 }) })
+  assert.equal(socket.sent.length, before)
+  assert.ok(win)
+})
+
+test('the resize path re-fits and re-syncs the size', () => {
+  const { handle, socket, timers } = harness()
+  socket.readyState = 1
+  handle.resize()
+  timers.at(-1)()
+  const last = JSON.parse(socket.sent.at(-1))
+  assert.equal(last.t, 'size')
+  assert.equal(typeof last.cols, 'number')
+})

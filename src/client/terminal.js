@@ -1,0 +1,185 @@
+// Terminal bridge for the Yazi panel: owns the xterm instance, the WebSocket
+// to `/dsh-yazi/pty`, the fit/resize dance and teardown.
+//
+// Deliberately React-free and DOM-light so it can be driven by a fake socket
+// and a fake terminal in tests — the message routing below is the part most
+// likely to regress, and it is the part a browser would hide.
+
+/**
+ * Mount a terminal into `stage` and connect it to the Host.
+ *
+ * @param options.stage   Element to host xterm (must be laid out for a good fit).
+ * @param options.bundle  Result of loadXterm(): { Terminal, FitAddon, css }.
+ * @param options.query   Query object for the route: { sid, cwd, cols, rows }.
+ * @param options.notify  Receives lifecycle events:
+ *   { type: 'connecting' }
+ *   { type: 'ready', cwd, source }
+ *   { type: 'exit', code }
+ *   { type: 'error', kind }
+ *   { type: 'closed' }
+ * @param options.win     Window-like object (defaults to `window`).
+ * @returns {{ dispose: Function, resize: Function, kill: Function, send: Function }}
+ */
+function mountYaziTerminal(options) {
+  const { stage, bundle, query, notify } = options
+  const win = options.win ?? window
+  const { Terminal, FitAddon } = bundle
+
+  const term = new Terminal({
+    allowProposedApi: true,
+    convertEol: false,
+    cursorBlink: true,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: 13,
+    lineHeight: 1.2,
+    scrollback: 2000,
+    theme: {
+      background: '#101014',
+      foreground: '#e6e6e6',
+      cursor: '#e8a33d',
+      selectionBackground: '#3a3a44',
+    },
+  })
+  const fit = new FitAddon()
+  term.loadAddon(fit)
+  term.open(stage)
+  // The panel may still be off-screen on the first frame; fit again once the
+  // layout has real dimensions.
+  fitQuietly()
+
+  const socket = new win.WebSocket(socketUrl(query))
+  socket.binaryType = 'arraybuffer'
+
+  let disposed = false
+  let sawReady = false
+  let fitTimer = 0
+  let observer = null
+
+  function fitQuietly() {
+    try {
+      fit.fit()
+    } catch {
+      // Not laid out yet; the ResizeObserver will try again.
+    }
+  }
+
+  function send(payload) {
+    if (disposed || socket.readyState !== 1) return
+    try {
+      socket.send(JSON.stringify(payload))
+    } catch {
+      // The socket died between the check and the send; onclose handles it.
+    }
+  }
+
+  function syncSize() {
+    fitQuietly()
+    send({ t: 'size', cols: term.cols, rows: term.rows })
+  }
+
+  function scheduleFit() {
+    if (fitTimer !== 0) win.clearTimeout(fitTimer)
+    fitTimer = win.setTimeout(() => {
+      fitTimer = 0
+      if (!disposed) syncSize()
+    }, 120)
+  }
+
+  function handleControl(message) {
+    if (message.t === 'hello') {
+      sawReady = true
+      notify({ type: 'ready', cwd: message.cwd, source: message.source })
+      return
+    }
+    if (message.t === 'resync') {
+      // Force a full repaint: a one-column detour fires SIGWINCH, and yazi
+      // redraws the whole screen at the real size.
+      const cols = message.cols
+      const rows = message.rows
+      if (Number.isInteger(cols) && Number.isInteger(rows)) {
+        send({ t: 'size', cols: Math.max(1, cols - 1), rows })
+        win.setTimeout(() => send({ t: 'size', cols, rows }), 60)
+      }
+      return
+    }
+    if (message.t === 'error') {
+      notify({ type: 'error', kind: message.kind === 'not-found' ? 'not-found' : 'generic' })
+      return
+    }
+    if (message.t === 'exit') {
+      notify({ type: 'exit', code: typeof message.code === 'number' ? message.code : null })
+    }
+  }
+
+  socket.onopen = () => {
+    if (disposed) return
+    syncSize()
+  }
+
+  socket.onmessage = (event) => {
+    if (disposed) return
+    if (typeof event.data === 'string') {
+      let message
+      try {
+        message = JSON.parse(event.data)
+      } catch {
+        return
+      }
+      if (message !== null && typeof message === 'object') handleControl(message)
+      return
+    }
+    term.write(new Uint8Array(event.data))
+  }
+
+  socket.onclose = (event) => {
+    if (disposed) return
+    // A close before the greeting means the route never started yazi.
+    if (!sawReady && event && event.code !== 1000) notify({ type: 'error', kind: 'generic' })
+    else notify({ type: 'closed' })
+  }
+
+  socket.onerror = () => {
+    if (disposed) return
+    if (!sawReady) notify({ type: 'error', kind: 'generic' })
+  }
+
+  const inputSubscription = term.onData((data) => send({ t: 'in', d: data }))
+
+  if (typeof win.ResizeObserver === 'function') {
+    observer = new win.ResizeObserver(scheduleFit)
+    observer.observe(stage)
+  }
+  win.addEventListener('resize', scheduleFit)
+
+  notify({ type: 'connecting' })
+
+  return {
+    resize: scheduleFit,
+    send,
+    kill() {
+      send({ t: 'kill' })
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      if (fitTimer !== 0) win.clearTimeout(fitTimer)
+      win.removeEventListener('resize', scheduleFit)
+      if (observer !== null) observer.disconnect()
+      try {
+        inputSubscription.dispose()
+      } catch {
+        // Already torn down with the terminal.
+      }
+      try {
+        socket.close(1000, 'panel closed')
+      } catch {
+        // Already closed.
+      }
+      try {
+        term.dispose()
+      } catch {
+        // Already disposed.
+      }
+    },
+  }
+}
