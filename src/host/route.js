@@ -51,10 +51,15 @@ export function makeDirectoryResolver(ctx) {
  * @param resolve The directory resolver (see makeDirectoryResolver).
  */
 export function registerYaziRoute(ctx, sessions, resolve) {
+  // Stage log: the panel can only report what the browser saw, so the Host
+  // records its own progress. Without it a failure before the first frame is
+  // invisible on both sides.
+  const diagnostic = typeof ctx.diagnostic === 'function' ? ctx.diagnostic : () => {}
   return ctx.webServer.registerUpgrade({
     path: UPGRADE_PATH,
     auth: 'required',
     handler: async (req, socket, head) => {
+      diagnostic('upgrade', req?.url ?? '(no url)')
       const key = req.headers['sec-websocket-key']
       if (typeof key !== 'string' || key.length === 0) {
         httpError(socket, 400, 'Bad Request')
@@ -101,7 +106,9 @@ export function registerYaziRoute(ctx, sessions, resolve) {
       let resolved
       try {
         resolved = await resolve(request)
+        diagnostic('resolved', resolved?.path ?? '(no path)')
       } catch (error) {
+        diagnostic('failed', `resolve: ${String(error?.message ?? error)}`)
         fail(error?.name === 'CwdError' ? 'no-directory' : 'generic', error)
         return
       }
@@ -112,8 +119,10 @@ export function registerYaziRoute(ctx, sessions, resolve) {
           cols: request.cols,
           rows: request.rows,
         })
+        diagnostic('spawned', resolved.path)
       } catch (error) {
         const message = String(error?.message ?? error)
+        diagnostic('failed', `spawn: ${message}`)
         const missing = /ENOENT|not found|ENOTFOUND|no such file/i.test(message)
         fail(missing ? 'not-found' : 'generic', error)
         return

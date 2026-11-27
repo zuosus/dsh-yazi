@@ -96,3 +96,18 @@ test('executable resolver surfaces the original error when no fallback exists', 
   const resolve = makeExecutableResolver({ resolveExecutable, stat, yaziPath: 'yazi' })
   await assert.rejects(resolve(), /PATH lookup failed/)
 })
+
+test('the diagnostic log appends one line per stage to a file', async () => {
+  const { makeDiagnosticLog } = await import('../index.js')
+  const { mkdtemp, readFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'yazi-diag-'))
+  const file = join(dir, 'log.txt')
+  const diagnostic = makeDiagnosticLog(file)
+  diagnostic('upgrade', '/dsh-yazi/pty?sid=s1')
+  diagnostic('failed', 'spawn: ENOENT')
+  const text = await readFile(file, 'utf8')
+  assert.match(text, /upgrade \/dsh-yazi\/pty\?sid=s1/)
+  assert.match(text, /failed spawn: ENOENT/)
+})

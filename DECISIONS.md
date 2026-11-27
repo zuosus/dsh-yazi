@@ -1,6 +1,14 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-016 2026-11-27 宿主侧阶段日志落盘
+
+面板只能显示浏览器收到的内容；如果失败发生在宿主（PATH、cwd、PTY 分配），
+两侧都没有痕迹，只能反复猜。路由现在把 `upgrade` / `resolved` / `executable` /
+`spawned` / `failed(<原因>)` 追加写入 `$TMPDIR/dsh-yazi.log`。下一步据此定位
+「终端不可用」的真实阶段。
+
+
 
 ## DEC-014 2026-11-27 GUI 应用 PATH 缺 Homebrew：yazi 用绝对路径回退
 

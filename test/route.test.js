@@ -49,7 +49,7 @@ function fakeRegistry({ failWith = null, attachThrows = false } = {}) {
   }
 }
 
-function harness({ resolve, registry }) {
+function harness({ resolve, registry, diagnostics = [] }) {
   const registered = []
   const ctx = {
     webServer: {
@@ -58,9 +58,10 @@ function harness({ resolve, registry }) {
         return () => { registered.disposed = true }
       },
     },
+    diagnostic: (stage, detail) => diagnostics.push({ stage, detail }),
   }
   const dispose = registerYaziRoute(ctx, registry, resolve)
-  return { route: registered[0], dispose }
+  return { route: registered[0], dispose, diagnostics }
 }
 
 const KEY = 'dGhlIHNhbXBsZSBub25jZQ=='
@@ -177,4 +178,34 @@ test('the disposer unregisters the route', () => {
   const { dispose } = harness({ resolve: async () => ({ path: '/w', source: 'session' }), registry: fakeRegistry() })
   assert.equal(typeof dispose, 'function')
   dispose()
+})
+
+test('the route records each host-side stage for diagnosis', async () => {
+  const diagnostics = []
+  const { route } = harness({
+    resolve: async () => ({ path: '/w', source: 'session' }),
+    registry: fakeRegistry(),
+    diagnostics,
+  })
+  const socket = fakeSocket()
+  await route.handler(request('/dsh-yazi/pty?sid=s1'), socket, Buffer.alloc(0))
+  const stages = diagnostics.map((line) => line.stage)
+  assert.ok(stages.includes('upgrade'), 'must record the upgrade arrival')
+  assert.ok(stages.includes('resolved'), 'must record the resolved directory')
+})
+
+test('the route records the failure stage and reason', async () => {
+  const diagnostics = []
+  const error = new Error('no usable working directory')
+  error.name = 'CwdError'
+  const { route } = harness({
+    resolve: async () => { throw error },
+    registry: fakeRegistry(),
+    diagnostics,
+  })
+  const socket = fakeSocket()
+  await route.handler(request(), socket, Buffer.alloc(0))
+  const failure = diagnostics.find((line) => line.stage === 'failed')
+  assert.ok(failure, 'must record a failure stage')
+  assert.match(failure.detail, /no usable working directory/)
 })

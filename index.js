@@ -14,6 +14,9 @@
  * configured yazi binary.
  */
 import { stat } from 'node:fs/promises'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { YaziSessions } from './src/host/pty.js'
 import { registerYaziRoute, makeDirectoryResolver } from './src/host/route.js'
 
@@ -95,6 +98,21 @@ export function makeExecutableResolver({ resolveExecutable, stat, yaziPath }) {
 }
 
 /**
+ * Append one diagnosis line to a temp file the user can read back.
+ * The panel can only show what reached the browser; a failure inside the
+ * Host (PATH, cwd, PTY allocation) otherwise leaves no trace anywhere.
+ */
+export function makeDiagnosticLog(file = join(tmpdir(), 'dsh-yazi.log')) {
+  return function diagnostic(stage, detail) {
+    try {
+      appendFileSync(file, `${new Date().toISOString()} ${stage} ${detail ?? ''}\n`)
+    } catch {
+      // Diagnosis must never break the terminal it is reporting on.
+    }
+  }
+}
+
+/**
  * Attach the upgrade route and the PTY registry to the plugin context.
  * @param {import('@deepseek-ai/cordis').Context} ctx The Host plugin context.
  * @param {object} config The patch row's config (see normalizeConfig).
@@ -103,13 +121,21 @@ export function apply(ctx, config) {
   const options = normalizeConfig(config)
 
   ctx.effect(() => {
+    const diagnostic = makeDiagnosticLog()
     const resolveExecutable = makeExecutableResolver({
       resolveExecutable: (name) => ctx.subprocess.resolveExecutable(name),
       stat,
       yaziPath: options.yaziPath,
     })
     const spawnTerminal = async (spec) => {
-      const executable = await resolveExecutable()
+      let executable
+      try {
+        executable = await resolveExecutable()
+        diagnostic('executable', executable)
+      } catch (error) {
+        diagnostic('failed', `resolveExecutable: ${String(error?.message ?? error)}`)
+        throw error
+      }
       return ctx.subprocess.spawnTerminal({
         ...spec,
         argv: [executable, ...options.extraArgs],
@@ -126,7 +152,8 @@ export function apply(ctx, config) {
         maxSessions: options.maxSessions,
       },
     })
-    const disposeRoute = registerYaziRoute(ctx, sessions, makeDirectoryResolver(ctx))
+    const routeContext = { ...ctx, diagnostic }
+    const disposeRoute = registerYaziRoute(routeContext, sessions, makeDirectoryResolver(ctx))
     return () => {
       disposeRoute()
       void sessions.terminateAll()
