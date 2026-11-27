@@ -59,9 +59,12 @@ browser / desktop page              Host (this package)
 - **yazi must be installed** (`brew install yazi`) and on the Host's `PATH`,
   or `yaziPath` must point at it. Without it the panel reports
   `yazi was not found on the host`.
-- **The HTTP web GUI is required.** The packaged desktop page is loaded from
-  `dsh-app://app`; the terminal socket needs the same-origin session cookie and
-  an HTTP origin, so use the `http://127.0.0.1:<port>` GUI in a browser.
+- **The page must reach the Host directly.** The terminal socket needs the
+  same-origin session cookie and a Host origin; the HTTP GUI at
+  `http://127.0.0.1:<port>` is the verified path. The packaged desktop page is
+  served from `dsh-app://app`, which only works if the shell forwards the socket
+  with a rewritten Origin — untested here, so treat the browser GUI as the
+  supported surface.
 - **yazi runs as you, outside the DSH file sandbox.** That is deliberate: a
   file manager confined to one workspace cannot do its job. The route requires
   authentication before it allocates anything.
