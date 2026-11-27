@@ -19,7 +19,7 @@ Profile 插件无法从自己的 `node_modules` 解析安装树里的 `ws`／`no
 另设 `idleMinutes`（默认 30）回收无附件的会话，插件卸载时全部 terminate。
 
 代价是 Host 端持有的 PTY 数量等于「用过的会话数」，上限由 `maxSessions`（默认 8）
-兜底，超出时回收最久未用的。
+兜底，超出时回收最久未用的无附件会话。
 
 ## DEC-003 2026-11-27 二进制帧传屏幕，JSON 文本帧传控制
 
@@ -32,11 +32,34 @@ PTY 输出是 UTF-8 字节流，可能在任何字节处被切断。走二进制
 Host 没有任何「当前显示哪个会话」的概念（那是 Client 的 `mainView` 引用计数），
 所以 sessionId 必须由面板通过 WebSocket 查询串提供。解析顺序：
 `workingDirectory.get(session)` → `session.header.cwd` → 客户端 hint →
-第一个已注册 workspace → `defaultDirectory` → `process.cwd()`，
-并逐级校验目录仍存在且是目录。
+第一个已注册 workspace → `defaultDirectory`，并逐级校验目录仍存在且是目录。
 
 ## DEC-005 2026-11-27 yazi 不套 DSH 沙箱
 
 yazi 是用户自己的文件管理器，要能进 workspace 之外的目录，否则等于不能用。
 `spawnTerminal` 本身不做沙箱包裹，这里刻意不调用 `ctx.sandbox.confine`。
-这一条写进 `docs/DETAIL.md`，避免被误认为疏漏。
+路由本身要求认证，且只会 spawn 配置里的那个可执行文件。
+
+## DEC-006 2026-11-27 内联 xterm，但用「代码拼接」而不是字符串求值
+
+GUI 页面的 CSP 是 `script-src 'self' 'unsafe-inline'`，**没有 `'unsafe-eval'`**。
+所以既不能 `eval` 也不能 `new Function` 去跑 UMD bundle。
+
+做法：把 UMD 源码作为**真实代码**拼进一个作用域，该作用域里预先声明
+`module`/`exports`/`define`，UMD 因而走 CommonJS 分支、经 `module.exports` 交出
+导出，既不污染全局也不需要求值字符串。xterm 5.5.0 与 addon-fit 0.10.0 源码实测
+不含 `eval`／`new Function`，这条路径完整可行。
+
+求值时机也延后到第一次 `loadXterm()`：没打开 Yazi 面板的页面不必为 290KB 的
+xterm 付执行成本。
+
+## DEC-007 2026-11-27 握手先完成，失败用控制帧报告
+
+最初想在 spawn 失败时直接回 HTTP 500，但浏览器侧 `WebSocket.onerror`拿不到
+响应体，面板无法区分「没装 yazi」和「其他错误」。改为先写 101 完成握手，
+再用 `{t:'error', kind:'not-found'}` 说明原因，面板据此给出可操作的提示。
+
+## DEC-008 2026-11-27 重连时做一次 ±1 列抖动
+
+xterm 不持久化屏幕，重连只拿到新输出会留一片空白。重连后向 PTY 发一次
+`cols-1` 再发回 `cols`，`SIGWINCH` 会令 yazi 整屏重绘。

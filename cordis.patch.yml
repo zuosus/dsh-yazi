@@ -1,0 +1,11 @@
+# dsh-yazi bundle layer: one Host row whose name resolves this package.
+- insert:
+    - id: dsh-yazi
+      name: dsh-yazi
+      config:
+        yaziPath: yazi
+        extraArgs: []
+        cols: 100
+        rows: 30
+        idleMinutes: 30
+        maxSessions: 8

@@ -1,0 +1,125 @@
+// HTTP upgrade route for the Yazi panel. The DSH web server admits the
+// request (auth: required) and hands us the raw socket; we finish the
+// WebSocket handshake and attach the socket to the session's yazi PTY.
+
+import { stat } from 'node:fs/promises'
+import { createHandshakeResponse, encodeFrame, OPCODES } from './websocket.js'
+import { resolveYaziDirectory } from './cwd.js'
+
+export const UPGRADE_PATH = '/dsh-yazi/pty'
+
+function httpError(socket, status, reason) {
+  if (socket.destroyed) return
+  const body = JSON.stringify({ error: reason })
+  socket.end(
+    'HTTP/1.1 ' + status + ' ' + reason + '\r\n' +
+    'Content-Type: application/json\r\n' +
+    'Content-Length: ' + Buffer.byteLength(body) + '\r\n' +
+    'Connection: close\r\n' +
+    '\r\n' + body,
+  )
+}
+
+/**
+ * Build the Host-side cwd resolver from plugin context services.
+ * @param ctx Host plugin context (sessions/workingDirectory/workspaceRegistry).
+ */
+export function makeDirectoryResolver(ctx) {
+  return async function resolve(request) {
+    const check = async (path) => {
+      try {
+        const info = await stat(path)
+        return info.isDirectory() ? 'dir' : 'file'
+      } catch {
+        return 'missing'
+      }
+    }
+    return resolveYaziDirectory({
+      getSession: (id) => ctx.sessions?.get?.(id),
+      getWorkingDirectory: (session) => ctx.workingDirectory?.get(session),
+      listWorkspaces: () => ctx.workspaceRegistry?.list?.() ?? [],
+      stat: check,
+      defaultDirectory: ctx.workingDirectory?.defaultDirectory ?? process.cwd(),
+    }, request)
+  }
+}
+
+/**
+ * Register the upgrade route and return its disposer.
+ * @param ctx Host plugin context.
+ * @param sessions A YaziSessions registry (already configured).
+ * @param resolve The directory resolver (see makeDirectoryResolver).
+ */
+export function registerYaziRoute(ctx, sessions, resolve) {
+  return ctx.webServer.registerUpgrade({
+    path: UPGRADE_PATH,
+    auth: 'required',
+    handler: async (req, socket, head) => {
+      const key = req.headers['sec-websocket-key']
+      if (typeof key !== 'string' || key.length === 0) {
+        httpError(socket, 400, 'Bad Request')
+        return
+      }
+      let request = {}
+      try {
+        const url = new URL(req.url ?? UPGRADE_PATH, 'http://localhost')
+        request = {
+          sessionId: url.searchParams.get('sid') ?? undefined,
+          hintPath: url.searchParams.get('cwd') ?? undefined,
+          cols: Number(url.searchParams.get('cols')) || undefined,
+          rows: Number(url.searchParams.get('rows')) || undefined,
+        }
+      } catch {
+        // Unparseable query: fall through to defaults.
+      }
+      const sessionKey = request.sessionId ?? '__default__'
+
+      let resolved
+      try {
+        resolved = await resolve(request)
+      } catch (error) {
+        const reason = error?.name === 'CwdError' ? 'No Working Directory' : 'Internal Server Error'
+        httpError(socket, 500, reason)
+        return
+      }
+
+      let entry
+      try {
+        entry = await sessions.obtain(sessionKey, {
+          cwd: resolved.path,
+          cols: request.cols,
+          rows: request.rows,
+        })
+      } catch (error) {
+        const message = String(error?.message ?? error)
+        const reason = /ENOENT|not found/i.test(message) ? 'Yazi Not Found' : 'Internal Server Error'
+        httpError(socket, 500, reason)
+        return
+      }
+
+      socket.write(createHandshakeResponse(key))
+      socket.setNoDelay?.(true)
+      // head holds bytes the client already sent after the request headers.
+      if (head && head.length > 0) socket.unshift(head)
+      const detach = sessions.attach(sessionKey, socket)
+      void detach
+
+      socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({
+        t: 'hello',
+        cwd: resolved.path,
+        source: resolved.source,
+      }), 'utf8')))
+
+      // A reconnect gets one forced redisplay: the ±1 column round trip
+      // fires SIGWINCH, and yazi repaints the whole screen on the real size.
+      if (entry.attachments.size === 1) {
+        const cols = request.cols, rows = request.rows
+        if (Number.isInteger(cols) && Number.isInteger(rows)) {
+          socket.write(encodeFrame(OPCODES.text, Buffer.from(JSON.stringify({
+            t: 'resync', cols, rows,
+          }), 'utf8')))
+        }
+      }
+    },
+  })
+}

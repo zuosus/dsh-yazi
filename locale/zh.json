@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "title": "Yazi",
+    "description": "在左侧导航栏新增 Yazi 行，点击后在主栏整页打开真实的本机 yazi 文件管理器：Host 用 PTY 启动 yazi，工作目录取当前会话的 workspace，按键与屏幕输出走本机 WebSocket 实时传输。面板顶部显示实际打开的目录；切换面板时 yazi 继续运行，闲置一段时间自动回收，工具条可随时重开或结束。需要本机安装 yazi，并使用 HTTP 方式的 Web GUI（打包桌面页无法建立终端连接）。"
+  },
+  "nav": "Yazi",
+  "panel": {
+    "title": "Yazi 文件管理器",
+    "directory": "目录",
+    "stateConnecting": "连接中…",
+    "stateReady": "已就绪",
+    "stateExited": "yazi 已退出（代码 {code}）",
+    "stateError": "终端不可用",
+    "errorNotFound": "未在本机找到 yazi。请先安装（brew install yazi），或在插件配置里设置 yaziPath。",
+    "errorGeneric": "终端会话启动失败。",
+    "restart": "重新打开",
+    "kill": "结束 yazi"
+  }
+}

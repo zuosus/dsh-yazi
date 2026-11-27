@@ -26,3 +26,37 @@
 桌面壳把页面挂在 `dsh-app://app`，所以客户端拼 WebSocket 地址时必须优先用
 `window.__DSH_TRANSPORT__.streamBaseUrl`，不能直接用 `location.origin`。
 HTTP 场景下没有这个全局，回退到 `location.origin`。
+
+## LES-005 2026-11-27 GUI 的 CSP 没有 `unsafe-eval`，UMD 内联必须拼代码
+
+`curl -D -` 看首页响应头：
+
+```
+content-security-policy: default-src 'none'; script-src 'self' 'unsafe-inline';
+  style-src 'unsafe-inline'; connect-src 'self'; ...
+```
+
+没有 `'unsafe-eval'`，所以 `new Function(umdSource)` 会被浏览器拦掉。要内联一个
+UMD 包，把它当**代码**拼进作用域，并在该作用域里放 `module`/`exports`/`define`。
+`connect-src 'self'` 对同源 `ws://` 同样成立，WebSocket 不需要额外放行。
+
+## LES-006 2026-11-27 测试替身里的 TDZ 会伪装成产品 bug
+
+`fakeHandle()` 里 `done: new Promise(r => { handle._resolveDone = r })` —— 对象字面量
+求值时 `handle` 还在暂时性死区，Promise 执行器同步抛 `ReferenceError`，变成
+**rejected** 的 `done`。注册表把 rejection 当成「PTY 立刻退出」→ 条目被删 →
+后续 12 个测试报 `attach: no live session`，看起来像注册表写错了。
+
+修法：先声明 `let resolveDone`，用外部变量接住 resolver，再构造对象。
+
+## LES-007 2026-11-27 帧解码器要能区分方向
+
+客户端帧必须带掩码，服务端帧不带。测试里用同一个 `FrameParser` 去解服务端写出的
+帧会报 `client frame is not masked`。给解析器加 `requireMask` 选项（默认 true 守
+服务端入口，测试里传 false 解自己的输出），比写两份解码器简单。
+
+## LES-008 2026-11-27 UMD 导出可能是命名空间对象，不是类
+
+`@xterm/addon-fit` 的 `module.exports` 是 `{ FitAddon }` 而不是 `FitAddon` 本身。
+`@xterm/xterm` 同样是 `{ Terminal }`。取用时要 `ns.X ?? ns`，否则
+`new FitAddon()` 报 "not a constructor"。

@@ -1,29 +1,82 @@
 # dsh-yazi
 
-Yazi 文件管理器面板插件（DeepSeek Harness）。
+Adds a **Yazi** row to the left navigation bar. Selecting it replaces the main
+column with the real local `yazi` file manager, running in a genuine PTY with
+the current session's workspace as its working directory.
 
-在左侧导航栏新增一个 `Yazi` 行，点击后主栏整块变成真实的本机 yazi 界面，
-工作目录取当前会话的 workspace。实现方式：Host 用 `ctx.subprocess.spawnTerminal`
-分配真 PTY 运行 yazi，通过 `ctx.webServer.registerUpgrade` 的 WebSocket 路由
-把 PTY 字节流送到浏览器，浏览器侧用 xterm.js 渲染。
+## How it works
 
-## 目录
+```
+browser / desktop page              Host (this package)
+┌────────────────────┐   ws      ┌──────────────────────────────┐
+│ sidebar.panellist  │           │ webServer.registerUpgrade    │
+│   Yazi (duck icon) │           │   /dsh-yazi/pty (required)   │
+├────────────────────┤  ───────► │   ├ attach(socket, {sid})    │
+│ main[key='yazi']   │  ◄─────── │   └ YaziSessions.obtain(sid) │
+│   xterm.js + fit   │  binary   │        └ subprocess          │
+│                    │  frames   │          .spawnTerminal(yazi)│
+└────────────────────┘           └──────────────────────────────┘
+```
 
-| 路径 | 职责 |
+- **Binary frames** carry raw PTY bytes. xterm.js decodes them, so no byte of a
+  UTF-8 sequence is ever split by the plugin.
+- **Text frames** carry control messages: keystrokes, resize, quit, ping.
+- **One PTY per session** keyed by session id. A WebSocket socket is only an
+  attachment: closing or switching the panel detaches without killing yazi, so
+  the directory and selection survive a trip to the conversation and back.
+  A reconnected socket triggers one ±1 column resize round trip, which fires
+  `SIGWINCH` and makes yazi repaint the whole screen.
+- Unattached sessions are reclaimed after `idleMinutes` (default 30, `0`
+  disables the reaper). The toolbar can quit yazi explicitly, and unloading the
+  plugin terminates every session.
+
+## Refresh vs quit vs unload
+
+| Action | Effect |
 |---|---|
-| `index.js` | Host 插件入口：配置、PTY 注册表、路由注册/注销 |
-| `src/host/` | 升级握手、WebSocket 帧编解码、PTY 会话、目录解析 |
-| `src/client/` | 导航行、主栏面板、xterm 挂载（构建成 `client.js`） |
-| `client.js` | 唯一被 Host 服务的客户端产物，由 `scripts/build-client.mjs` 生成 |
-| `docs/` | 插件详情页文档 |
-| `test/` | `node:test` 单元测试 |
+| Switch to another panel | Socket detaches; yazi keeps running |
+| Come back to Yazi | Reattach, yazi repaints, same directory |
+| Toolbar **Reopen** | Kill this session's PTY and start a fresh one |
+| Toolbar **Quit yazi** | Terminate the PTY; the panel offers Reopen |
+| Idle past `idleMinutes` | PTY terminated, next visit starts fresh |
+| Disable/uninstall plugin | Every PTY terminated, route unregistered |
 
-## 开发
+## Configuration
+
+`cordis.patch.yml` sets the defaults; override them in the plugin row.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `yaziPath` | `yazi` | Executable name on `PATH`, or an absolute path |
+| `extraArgs` | `[]` | Extra argv passed to yazi |
+| `cols` / `rows` | `100` / `30` | Initial PTY size before the panel fits itself |
+| `idleMinutes` | `30` | Reclaim an unattached PTY after this long; `0` disables |
+| `maxSessions` | `8` | Cap on live PTYs; the least recently used unattached one is evicted |
+| `editor` | unset | Value exported as `EDITOR` inside yazi |
+
+## Requirements and limits
+
+- **yazi must be installed** (`brew install yazi`) and on the Host's `PATH`,
+  or `yaziPath` must point at it. Without it the panel reports
+  `yazi was not found on the host`.
+- **The HTTP web GUI is required.** The packaged desktop page is loaded from
+  `dsh-app://app`; the terminal socket needs the same-origin session cookie and
+  an HTTP origin, so use the `http://127.0.0.1:<port>` GUI in a browser.
+- **yazi runs as you, outside the DSH file sandbox.** That is deliberate: a
+  file manager confined to one workspace cannot do its job. The route requires
+  authentication before it allocates anything.
+- yazi reads your own `~/.config/yazi`. If that configuration has an error,
+  yazi's own error dialog appears inside the panel — that text comes from yazi,
+  not from this plugin.
+- The panel shows the directory it actually opened, so a silently substituted
+  directory is visible rather than assumed.
+
+## Development
 
 ```sh
-make build   # 生成 vendor.js 与 client.js
+make build   # regenerate vendor.js + client.js
 make test    # node --test
 make check   # build + test
 ```
 
-插件行为与限制见 `docs/DETAIL.md`；设计取舍见 `DECISIONS.md`，踩过的坑见 `LESSONS.md`。
+Design notes live in `DECISIONS.md`; hard-won traps in `LESSONS.md`.
