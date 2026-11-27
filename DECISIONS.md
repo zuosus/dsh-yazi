@@ -88,3 +88,22 @@ WebSocket 与假 Terminal 就能覆盖消息路由（hello/error/exit/resync、�
 无需在 root-scope 里用 `mainView` 引用计数去猜哪个会话是当前会话。
 
 Host 侧路由无需改动：`/dsh-yazi/pty?sid=<sessionId>` 依旧按 sessionId 定位 PTY。
+
+## DEC-011 2026-11-27 加载时机：去掉 immediately，声明 conversation UI 依赖
+
+改为 `conversation.view` 后，用户刷新看到左栏 Yazi 消失（新 client.js 已加载），
+但 tab 没出现。实时槽位确认 `conversation.view` 的 occupants 里没有 yazi。
+
+对照所有能正常加 tab 的插件（dsh-retrace / dsh-image-gen / git-panel）：它们都在
+`dsh.client.inject` 里声明 `@deepseek-ai/dsh-client-ui-conversation`，且都不带
+`immediately`。我原来写的是 `immediately: true` 且无 inject 依赖——client 在
+phase-one 抢先执行，此时 `conversation.view` 槽位尚未由 conversation.session 声明，
+`ctx.slots.inject` 静默落空。
+
+修复：`dsh.client` 改为
+`{ platform: web, inject: [dsh-client-locale, dsh-client-ui-conversation] }`。
+manifest 变更需要页面刷新才会重新加载 client。
+
+注意：`dsh.client.inject` 在 manifest 类型里标注为「informational package-name
+dependencies」，但实际上所有 conversation.view 插件都靠它建立加载顺序，此处遵循
+已验证的既有模式。
