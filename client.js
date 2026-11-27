@@ -75,6 +75,20 @@ const NS = 'yazi'
  * document under this namespace, which is how the panel reads its settings.
  */
 const ENTRY_ID = 'dsh-yazi'
+/** Package name; `plugins.bundle.config` and the detail page key off it. */
+const PACKAGE_NAME = 'dsh-yazi'
+
+/**
+ * Snapshot shape of a `configForms` handle, narrowed for rendering.
+ * @param form configForms handle, or undefined.
+ */
+function readFormSnapshot(form) {
+  try {
+    return form?.getSnapshot?.() ?? { status: 'unavailable', value: undefined, writable: false }
+  } catch {
+    return { status: 'unavailable', value: undefined, writable: false }
+  }
+}
 /** Host upgrade route that carries the PTY. */
 const SOCKET_PATH = '/dsh-yazi/pty'
 /** Marks this plugin's stylesheet so disposal can find it again. */
@@ -116,6 +130,12 @@ const CSS = [
   // back) and drops the composer column, letting the terminal take the area.
   'body[data-dsh-yazi-fullscreen] [data-composer-seat]{display:none!important}',
   'body[data-dsh-yazi-fullscreen] [data-conversation-region="composer"]{display:none!important}',
+  '.dshyz-cfg{display:flex;flex-direction:column;gap:10px;padding:12px 14px;box-sizing:border-box;',
+  'color:var(--dsw-alias-label-primary,#1a1a1a);font-family:var(--dsw-font-family,system-ui,sans-serif)}',
+  '.dshyz-cfg-row{display:flex;gap:8px;align-items:flex-start}',
+  '.dshyz-cfg-row input{margin:2px 0 0;flex:none}',
+  '.dshyz-cfg-label{font-size:13px;line-height:1.4;cursor:pointer}',
+  '.dshyz-cfg-hint{font-size:11px;line-height:1.5;opacity:.65;margin-top:2px}',
 ].join('')
 
 // The locale service registers dictionaries grouped by locale id, each with
@@ -137,6 +157,12 @@ const EN = {
   'panel.errorGeneric': 'The terminal session could not be started.',
   'panel.restart': 'Reopen',
   'panel.kill': 'Quit yazi',
+  'settings.title': 'Yazi panel',
+  'settings.takeoverShortcut': 'Use ⌘P / Ctrl+P for yazi',
+  'settings.takeoverShortcutHint': 'While the Yazi tab is visible, this shortcut opens yazi instead of the Files panel.',
+  'settings.fullScreen': 'Let yazi fill the session area',
+  'settings.fullScreenHint': 'Hides the composer and other editing elements. The tab row stays so you can switch back.',
+  'settings.unavailable': 'These options are unavailable in this profile.',
 }
 
 const ZH = {
@@ -154,6 +180,12 @@ const ZH = {
   'panel.errorGeneric': '终端会话无法启动。',
   'panel.restart': '重新打开',
   'panel.kill': '退出 yazi',
+  'settings.title': 'Yazi 面板',
+  'settings.takeoverShortcut': '用 ⌘P / Ctrl+P 打开 yazi',
+  'settings.takeoverShortcutHint': 'Yazi 标签可见时，该快捷键打开 yazi 而不是「文件」面板。',
+  'settings.fullScreen': '让 yazi 占满会话区域',
+  'settings.fullScreenHint': '隐藏输入框等编辑元素；标签栏保留，方便切回对话。',
+  'settings.unavailable': '当前配置不支持修改这些选项。',
 }
 
 const DICT = { en: EN, zh: ZH }
@@ -794,6 +826,56 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    /**
+     * Config section on this plugin's detail page.
+     *
+     * The plugin manager renders `plugins.bundle.config` under the package name
+     * for whatever bundle registers it; merely declaring a `Config` schema is
+     * not enough, because the auto-generated form is not implemented in any
+     * shipped client. Both switches write straight through `configForms`, so a
+     * change lands without restarting the Host or killing the running yazi.
+     */
+    function YaziSettingsCard(props) {
+      const t = props.t
+      const form = props.form
+      const [state, setState] = React.useState(() => readFormSnapshot(form))
+
+      React.useEffect(() => {
+        if (form === undefined || form === null || typeof form.subscribe !== 'function') return undefined
+        return form.subscribe(() => setState(readFormSnapshot(form)))
+      }, [form])
+
+      const writable = state.status !== 'unavailable' && state.writable !== false
+      const options = readPanelOptions(form)
+
+      const switchRow = (field, labelKey, hintKey) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
+        h('input', {
+          key: 'input',
+          id: 'dshyz-cfg-' + field,
+          type: 'checkbox',
+          checked: options[field] === true,
+          disabled: !writable,
+          onChange: (event) => {
+            const next = event?.target?.checked === true
+            // Optimistic local echo: the Host mirror confirms shortly after.
+            setState((previous) => ({ ...previous }))
+            void form?.set?.(field, next)
+          },
+        }),
+        h('label', { key: 'label', className: 'dshyz-cfg-label', htmlFor: 'dshyz-cfg-' + field }, [
+          h('div', { key: 'title' }, t(labelKey)),
+          h('div', { key: 'hint', className: 'dshyz-cfg-hint' }, t(hintKey)),
+        ]),
+      ])
+
+      return h('div', { className: 'dshyz-cfg' }, [
+        h('div', { key: 'title', className: 'dshyz-cfg-label' }, t('settings.title')),
+        writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
+        switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
+        switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
+      ])
+    }
+
     return {
       inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
@@ -811,6 +893,14 @@ window.__ModuleLoader__.load({
             if (element !== null) element.remove()
           }
         }, 'yazi: styles')
+
+        // Declaring Config alone shows nothing; the detail page renders the
+        // config section of whatever registers this slot under the package name.
+        ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: PACKAGE_NAME,
+          locale: NS,
+        }, (props) => h(YaziSettingsCard, { ...props, t, form }))), 'yazi: settings card')
 
         ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
           name: 'conversation.view',

@@ -1,6 +1,20 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-020 2026-11-27 声明 Config 不会自动生成表单，必须注册 plugins.bundle.config
+
+上一轮只加了 `export const Config`，详情页依然空白。原因是插件管理器的自动表单
+尚未实现（notify-sounds 自己的注释也写明 `autoGenerate` 「not yet consumed by any
+shipped client」，只作为前向兼容声明）。实际渲染路径是：
+- 包详情页：`plugins.bundle.config`（keyed，key = 包名）
+- 行详情页：`plugins.row.config`（key = `<包名>#<行 id>`）
+- 独立设置页：`settings.section`
+
+因此本轮补上 `plugins.bundle.config` 卡片，key 用包名 `dsh-yazi`。表单值仍走
+`configForms.get(namespace)`，写入走 `form.set(field, value)`；namespace 是
+Loader 行 id `dsh-yazi`。
+
+
 ## DEC-020 2026-11-27 插件图标改用 Yazi 官方 WebP，不再手写 SVG
 
 用户要求图标不用 SVG，改用 https://yazi-rs.github.io/webp/logo.webp。该资源是

@@ -1,6 +1,14 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-017 2026-11-27 「有 schema 却没界面」先查渲染槽位
+
+`cordis_inspect Config.listConfigs` 报 `status: schema` 只证明 schema 能被投影，
+不代表 UI 会渲染它。判断配置界面是否存在，要查客户端是否注册了对应槽位
+（`plugins.bundle.config` / `plugins.row.config` / `settings.section`），
+以及该槽位的 key 是否与包名或行 id 一致。
+
+
 ## LES-016 2026-11-27 测试加载的是构建产物，不是源码
 
 client 测试里 `loadPlugin()` 读的是 `client.js`（构建产物），而新增的

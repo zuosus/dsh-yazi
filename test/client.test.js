@@ -88,8 +88,9 @@ function fakeCtx(bag) {
     configForms: {
       // Mirrors the served settings document; tests override bag.configValue.
       get: (namespace) => ({
-        getSnapshot: () => ({ value: bag.configValue ?? {} }),
+        getSnapshot: () => ({ status: 'ready', value: bag.configValue ?? {}, writable: true }),
         subscribe: () => () => {},
+        set: (field, value) => { bag.writes = [...(bag.writes ?? []), { field, value }]; return Promise.resolve(true) },
         namespace,
       }),
     },
@@ -101,6 +102,11 @@ function fakeCtx(bag) {
       },
     },
   }
+}
+
+/** The conversation view registration (order-independent). */
+function viewRegistration(bag) {
+  return bag.registrations.find((entry) => entry.options.name === 'conversation.view')
 }
 
 test('client.js declares the package id and factory', () => {
@@ -136,24 +142,25 @@ test('apply registers the dictionaries, the styles and the conversation view tab
   assert.match(styles[0].textContent, /\.dshyz-root/)
 
   // The tab lives in the Conversation view row, NOT the left sidebar.
-  assert.deepEqual(bag.injected, ['conversation.view'])
-  assert.equal(bag.registrations.length, 1)
+  assert.deepEqual(bag.injected, ['plugins.bundle.config', 'conversation.view'])
+  // One registration per slot.
+  assert.equal(bag.registrations.length, 2)
 
-  const view = bag.registrations[0].options
+  const view = viewRegistration(bag).options
   assert.equal(view.name, 'conversation.view')
   assert.equal(view.id, 'yazi')
   assert.equal(view.locale, 'yazi')
   assert.equal(view.label(), 'Yazi')
   // Order 12 places it after 对话 (0) / 轨迹 (10) and before decisions (15).
   assert.equal(view.order, 12)
-  assert.equal(typeof bag.registrations[0].component, 'function')
+  assert.equal(typeof viewRegistration(bag).component, 'function')
 })
 
 test('the view component forwards sessionId, useProjection and t to YaziView', () => {
   const { plugin } = loadPlugin()
   const bag = { registrations: [], injected: [], locales: [], disposers: [] }
   plugin.apply(fakeCtx(bag))
-  const component = bag.registrations[0].component
+  const component = viewRegistration(bag).component
   const useProjection = (key) => key === 'workingDirectory' ? '/session/dir' : undefined
   const element = component({ sessionId: 's1', useProjection })
 
@@ -169,13 +176,13 @@ test('the tab label and error text resolve to real translations, not raw keys', 
   const { plugin } = loadPlugin()
   const bag = { registrations: [], injected: [], locales: [], disposers: [], activeLocale: 'en' }
   plugin.apply(fakeCtx(bag))
-  const view = bag.registrations[0].options
+  const view = viewRegistration(bag).options
   assert.equal(view.label(), 'Yazi')
 
   // The slot component only wraps YaziView; render the inner view with the
   // stubbed hooks and walk its element tree. With a missing dictionary the
   // overlay used to show raw keys such as "panel.stateConnecting".
-  const component = bag.registrations[0].component
+  const component = viewRegistration(bag).component
   const wrapper = component({ sessionId: 's1', useProjection: () => undefined })
   const rendered = wrapper.type(wrapper.props)
   const texts = []
@@ -211,7 +218,8 @@ test('apply is safe without a document (non-browser evaluation)', () => {
   const { plugin } = loadPlugin({ withDocument: false })
   const bag = { registrations: [], injected: [], locales: [], disposers: [] }
   assert.doesNotThrow(() => plugin.apply(fakeCtx(bag)))
-  assert.equal(bag.registrations.length, 1)
+  // One registration per slot: the settings card and the conversation view.
+  assert.equal(bag.registrations.length, 2)
 })
 
 test('disposers remove the injected stylesheet', () => {
@@ -406,7 +414,7 @@ test('the view reads its switches from the dsh-yazi settings document', () => {
     configValue: { takeoverShortcut: true, fullScreen: true },
   }
   plugin.apply(fakeCtx(bag))
-  const component = bag.registrations[0].component
+  const component = viewRegistration(bag).component
   const wrapper = component({ sessionId: 's1', useProjection: () => undefined })
   // The wrapper receives the configForms handle so the view can mirror it live.
   assert.equal(typeof wrapper.props.form.getSnapshot, 'function')
@@ -419,4 +427,77 @@ test('a volatile-wrapped switch still reads as on', () => {
   const context = loadAssets({})
   const form = { getSnapshot: () => ({ value: { takeoverShortcut: { get: () => true }, fullScreen: false } }) }
   assert.deepEqual({ ...context.readPanelOptions(form) }, { takeoverShortcut: true, fullScreen: false })
+})
+
+test('the plugin detail page gets a config section at the package key', () => {
+  const { plugin } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  // Declaring a Config schema alone renders nothing: the plugin manager only
+  // shows a config section for a package whose `plugins.bundle.config` slot is
+  // registered under that package name.
+  assert.ok(bag.injected.includes('plugins.bundle.config'), 'must register the bundle config slot')
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  assert.ok(card, 'bundle config slot must be registered')
+  assert.equal(card.options.key, 'dsh-yazi')
+  assert.equal(typeof card.component, 'function')
+})
+
+test('the settings card renders both switches from the served document', () => {
+  const { plugin } = loadPlugin()
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [],
+    configValue: { takeoverShortcut: true, fullScreen: false },
+  }
+  plugin.apply(fakeCtx(bag))
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  // The slot wraps the card component; render the inner element, as the view
+  // test does, so the subtree is actually produced.
+  const wrapper = card.component({ view: 'page' })
+  const rendered = wrapper.type(wrapper.props)
+  const texts = []
+  const inputs = []
+  // React.element trees carry children as a string OR an array; collect both,
+  // and learn nothing from keys that were never translated.
+  const walk = (node) => {
+    if (node === null || node === undefined) return
+    if (typeof node === 'string') { texts.push(node); return }
+    if (typeof node !== 'object') return
+    if (node.type === 'input') inputs.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    else walk(node.children)
+  }
+  walk(rendered)
+  // Labels come from the dictionary, never raw keys.
+  assert.ok(texts.some((text) => /⌘P|Ctrl\+P/.test(text)), 'shortcut switch must be labelled')
+  assert.ok(texts.some((text) => /会话区域|session area/i.test(text)), 'full-screen switch must be labelled')
+  assert.equal(inputs.length, 2)
+  assert.equal(inputs[0].props.checked, true)
+  assert.equal(inputs[1].props.checked, false)
+})
+
+test('toggling a switch writes the field through configForms', () => {
+  const { plugin } = loadPlugin()
+  const bag = {
+    registrations: [], injected: [], locales: [], disposers: [], writes: [],
+    configValue: { takeoverShortcut: false, fullScreen: false },
+  }
+  plugin.apply(fakeCtx(bag))
+  const card = bag.registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
+  const wrapper = card.component({ view: 'page' })
+  const rendered = wrapper.type(wrapper.props)
+  const inputs = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (node.type === 'input') inputs.push(node)
+    if (Array.isArray(node.children)) node.children.forEach(walk)
+    else walk(node.children)
+  }
+  walk(rendered)
+  inputs[0].props.onChange({ target: { checked: true } })
+  inputs[1].props.onChange({ target: { checked: true } })
+  assert.deepEqual(bag.writes, [
+    { field: 'takeoverShortcut', value: true },
+    { field: 'fullScreen', value: true },
+  ])
 })

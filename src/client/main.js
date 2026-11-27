@@ -202,6 +202,56 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    /**
+     * Config section on this plugin's detail page.
+     *
+     * The plugin manager renders `plugins.bundle.config` under the package name
+     * for whatever bundle registers it; merely declaring a `Config` schema is
+     * not enough, because the auto-generated form is not implemented in any
+     * shipped client. Both switches write straight through `configForms`, so a
+     * change lands without restarting the Host or killing the running yazi.
+     */
+    function YaziSettingsCard(props) {
+      const t = props.t
+      const form = props.form
+      const [state, setState] = React.useState(() => readFormSnapshot(form))
+
+      React.useEffect(() => {
+        if (form === undefined || form === null || typeof form.subscribe !== 'function') return undefined
+        return form.subscribe(() => setState(readFormSnapshot(form)))
+      }, [form])
+
+      const writable = state.status !== 'unavailable' && state.writable !== false
+      const options = readPanelOptions(form)
+
+      const switchRow = (field, labelKey, hintKey) => h('div', { key: field, className: 'dshyz-cfg-row' }, [
+        h('input', {
+          key: 'input',
+          id: 'dshyz-cfg-' + field,
+          type: 'checkbox',
+          checked: options[field] === true,
+          disabled: !writable,
+          onChange: (event) => {
+            const next = event?.target?.checked === true
+            // Optimistic local echo: the Host mirror confirms shortly after.
+            setState((previous) => ({ ...previous }))
+            void form?.set?.(field, next)
+          },
+        }),
+        h('label', { key: 'label', className: 'dshyz-cfg-label', htmlFor: 'dshyz-cfg-' + field }, [
+          h('div', { key: 'title' }, t(labelKey)),
+          h('div', { key: 'hint', className: 'dshyz-cfg-hint' }, t(hintKey)),
+        ]),
+      ])
+
+      return h('div', { className: 'dshyz-cfg' }, [
+        h('div', { key: 'title', className: 'dshyz-cfg-label' }, t('settings.title')),
+        writable ? null : h('div', { key: 'off', className: 'dshyz-cfg-hint' }, t('settings.unavailable')),
+        switchRow('takeoverShortcut', 'settings.takeoverShortcut', 'settings.takeoverShortcutHint'),
+        switchRow('fullScreen', 'settings.fullScreen', 'settings.fullScreenHint'),
+      ])
+    }
+
     return {
       inject: ['slots', 'locale', 'configForms'],
       apply(ctx) {
@@ -219,6 +269,14 @@ window.__ModuleLoader__.load({
             if (element !== null) element.remove()
           }
         }, 'yazi: styles')
+
+        // Declaring Config alone shows nothing; the detail page renders the
+        // config section of whatever registers this slot under the package name.
+        ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: PACKAGE_NAME,
+          locale: NS,
+        }, (props) => h(YaziSettingsCard, { ...props, t, form }))), 'yazi: settings card')
 
         ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
           name: 'conversation.view',
