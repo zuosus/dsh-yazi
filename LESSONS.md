@@ -1,6 +1,16 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-014 2026-11-27 把 window 影子成 undefined 会让 xterm 直接炸
+
+vendor 包装器为「不泄漏全局」写了 `const window = undefined`，结果 xterm 在模块
+初始化时用 `('requestIdleCallback' in window)` 做特性检测，对 undefined 用 `in`
+直接抛 TypeError；FitAddon 还依赖 `window.getComputedStyle`。表现是面板永远
+「终端不可用」，且因为 throw 发生在 mount 之前，宿主与客户端都没有任何日志。
+教训：第三方 UMD 需要的浏览器全局不能影子成 undefined；要阻止全局写入，靠
+CommonJS 分支（module/exports 存在时 UMD 不会写 global）即可。
+
+
 ## LES-013 2026-11-27 绝不要展开 Context
 
 为了塞一个额外字段写了 `{ ...ctx, diagnostic }`，插件直接激活失败：

@@ -239,3 +239,31 @@ test('the vendored xterm is exposed through loadXterm without globals', () => {
   assert.equal(script.runInContext(context).hasLoader, 'function')
   assert.equal(context.Terminal, undefined, 'vendor must not leak a Terminal global')
 })
+
+test('loadXterm actually constructs both exports in a browser-like scope', () => {
+  // The panel is unusable if this throws, and the throw is invisible to the
+  // user, so call it for real instead of only checking that it is a function.
+  const vendorOnly = BUNDLE.slice(0, BUNDLE.indexOf('window.__ModuleLoader__'))
+  const documentStub = {
+    createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild() {} }),
+    addEventListener() {},
+    documentElement: { style: {} },
+  }
+  const context = {
+    console,
+    navigator: { userAgent: 'node-test', platform: 'MacIntel', maxTouchPoints: 0 },
+    document: documentStub,
+  }
+  context.window = context
+  context.self = context
+  context.globalThis = context
+  vm.createContext(context)
+  vm.runInContext(vendorOnly, context)
+  const result = vm.runInContext(
+    '(() => { const b = loadXterm(); return { T: typeof b.Terminal, F: typeof b.FitAddon, css: b.css.length } })()',
+    context,
+  )
+  assert.equal(result.T, 'function', 'xterm Terminal must load')
+  assert.equal(result.F, 'function', 'FitAddon must load')
+  assert.ok(result.css > 0, 'the xterm stylesheet must be bundled')
+})

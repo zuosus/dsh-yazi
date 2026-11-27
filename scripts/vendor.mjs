@@ -91,8 +91,12 @@ const blocks = parts.map(({ pkg, code }) => `  // ---- ${pkg.spec}@${pkg.version
     const module = { exports: {} };
     const exports = module.exports;
     const define = undefined;
-    const self = undefined;
-    const window = undefined;
+    // window/self must stay REAL: xterm feature-detects with
+    // ('requestIdleCallback' in window) and FitAddon reads window.getComputedStyle,
+    // so shadowing them with undefined throws before the terminal exists. The
+    // CommonJS branch below is taken, so the UMD never writes a global anyway.
+    const self = globalThis.self ?? globalThis;
+    const window = globalThis.window ?? globalThis;
 ${code}
     __${pkg.name}Export = module.exports;
   }`)

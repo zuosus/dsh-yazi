@@ -1,6 +1,14 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-017 2026-11-27 vendor 包装器只拦 define，不拦 window/self
+
+`scripts/vendor.mjs` 现在生成 `const self = globalThis.self ?? globalThis` 与
+`const window = globalThis.window ?? globalThis`，只保留 `const define = undefined`
+阻止 AMD 分支。UMD 在 `typeof exports === 'object' && typeof module === 'object'`
+时走 CommonJS 分支，不会向 globalThis 写任何东西，所以不再需要影子化浏览器全局。
+
+
 ## DEC-016 2026-11-27 宿主侧阶段日志落盘
 
 面板只能显示浏览器收到的内容；如果失败发生在宿主（PATH、cwd、PTY 分配），
