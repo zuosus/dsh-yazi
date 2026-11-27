@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Yazi",
-    "description": "Adds a Yazi row to the left navigation bar; selecting it opens the real local yazi file manager as a full panel, running in a genuine PTY with the current session's workspace as its working directory. The panel shows the exact directory it opened; keystrokes and screen output stream over a local WebSocket. yazi keeps running when you switch panels and is reclaimed after an idle period; the toolbar can reopen or quit it. Requires yazi on the host PATH, and the page must reach the Host directly: the HTTP web GUI is the verified path."
+    "description": "Adds a Yazi tab beside 对话 and 轨迹 in the session's view tab row. Selecting it opens the real local yazi file manager in a PTY rooted at this session's working directory; switching views keeps yazi running until it goes idle. Requires yazi on the host PATH."
   },
   "nav": "Yazi",
   "panel": {

@@ -74,3 +74,17 @@ xterm 不持久化屏幕，重连只拿到新输出会留一片空白。重连�
 WebSocket 与假 Terminal 就能覆盖消息路由（hello/error/exit/resync、二进制写入、
 关闭语义、dispose 幂等），这部分逻辑以前完全没被覆盖。构建脚本按顺序拼接四个
 源文件，任何一段出现 `import`／`export` 都会让构建失败。
+
+## DEC-010 2026-11-27 修正挂载点：从 sidebar 改到 conversation.view
+
+最初把 Yazi 注册到 `sidebar.panellist` + `main`，做成了与「对话」并列的独立主栏面板。
+用户指出真实需求是**会话顶部 tab 行**（`对话`、`轨迹` 那一排）里新增 `Yazi`。
+该 tab 行由 `conversation.view` 列表槽承载（session-scope），`dsh-git-panel`
+等插件就是据此加 tab 的。
+
+改为只注册 `conversation.view`（id `yazi`，order 12，落在 `轨迹`(10) 与
+`decisions`(15) 之间）。session-scope 还带来两个直接好处：直接拿到 `sessionId`
+和 `useProjection('workingDirectory')`，因此工作目录是**当前实时投影**，
+无需在 root-scope 里用 `mainView` 引用计数去猜哪个会话是当前会话。
+
+Host 侧路由无需改动：`/dsh-yazi/pty?sid=<sessionId>` 依旧按 sessionId 定位 PTY。

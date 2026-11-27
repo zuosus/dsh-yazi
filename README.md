@@ -1,19 +1,20 @@
 # dsh-yazi
 
-Adds a **Yazi** row to the left navigation bar. Selecting it replaces the main
-column with the real local `yazi` file manager, running in a genuine PTY with
-the current session's workspace as its working directory.
+Adds a **Yazi** tab to the session's view tab row — beside `对话` and `轨迹` —
+via the `conversation.view` slot. Selecting it renders the real local `yazi`
+file manager in a genuine PTY, rooted at the current session's working
+directory.
 
 ## How it works
 
 ```
 browser / desktop page              Host (this package)
 ┌────────────────────┐   ws      ┌──────────────────────────────┐
-│ sidebar.panellist  │           │ webServer.registerUpgrade    │
-│   Yazi (duck icon) │           │   /dsh-yazi/pty (required)   │
+│ conversation.view  │           │ webServer.registerUpgrade    │
+│  tab: Yazi (order 12)          │   /dsh-yazi/pty (required)   │
 ├────────────────────┤  ───────► │   ├ attach(socket, {sid})    │
-│ main[key='yazi']   │  ◄─────── │   └ YaziSessions.obtain(sid) │
-│   xterm.js + fit   │  binary   │        └ subprocess          │
+│ yazi view          │  ◄─────── │   └ YaziSessions.obtain(sid) │
+│  xterm.js + fit    │  binary   │        └ subprocess          │
 │                    │  frames   │          .spawnTerminal(yazi)│
 └────────────────────┘           └──────────────────────────────┘
 ```
@@ -34,8 +35,8 @@ browser / desktop page              Host (this package)
 
 | Action | Effect |
 |---|---|
-| Switch to another panel | Socket detaches; yazi keeps running |
-| Come back to Yazi | Reattach, yazi repaints, same directory |
+| Switch to another view tab | Socket detaches; yazi keeps running |
+| Come back to the Yazi tab | Reattach, yazi repaints, same directory |
 | Toolbar **Reopen** | Kill this session's PTY and start a fresh one |
 | Toolbar **Quit yazi** | Terminate the PTY; the panel offers Reopen |
 | Idle past `idleMinutes` | PTY terminated, next visit starts fresh |

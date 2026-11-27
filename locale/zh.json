@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Yazi",
-    "description": "在左侧导航栏新增 Yazi 行，点击后在主栏整页打开真实的本机 yazi 文件管理器：Host 用 PTY 启动 yazi，工作目录取当前会话的 workspace，按键与屏幕输出走本机 WebSocket 实时传输。面板顶部显示实际打开的目录；切换面板时 yazi 继续运行，闲置一段时间自动回收，工具条可随时重开或结束。需要本机安装 yazi；面板要能直连 Host，HTTP 方式的 Web GUI 是已验证路径。"
+    "description": "在会话顶部的视图 tab 行（对话、轨迹 旁边）新增一个 Yazi 标签，点开即在真 PTY 中运行本机 yazi，工作目录取当前会话的 workingDirectory；切走视图后 yazi 继续运行，闲置后自动回收。需要本机安装 yazi。"
   },
   "nav": "Yazi",
   "panel": {
