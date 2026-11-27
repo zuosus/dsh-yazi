@@ -137,7 +137,14 @@ test('the plugin declares a Config schema so the settings page can render it', a
   assert.equal(typeof mod.Config['~standard'].validate, 'function')
   const result = mod.Config['~standard'].validate({})
   assert.ok(!result.issues, 'an empty config must validate against defaults')
-  assert.equal(result.value.takeoverShortcut, false)
-  assert.equal(result.value.fullScreen, false)
+  // The behaviour switches are volatile so editing them never restarts the
+  // plugin (which would terminate the running yazi); read them through the
+  // wrapper the schema produces.
+  assert.equal(result.value.takeoverShortcut.get(), false)
+  assert.equal(result.value.fullScreen.get(), false)
   assert.equal(result.value.yaziPath, 'yazi')
+
+  const on = mod.Config['~standard'].validate({ takeoverShortcut: true, fullScreen: true })
+  assert.equal(on.value.takeoverShortcut.get(), true)
+  assert.equal(on.value.fullScreen.get(), true)
 })

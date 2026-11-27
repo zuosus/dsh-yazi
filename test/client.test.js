@@ -414,3 +414,9 @@ test('the view reads its switches from the dsh-yazi settings document', () => {
   seen.push(snapshot.value)
   assert.deepEqual(seen.at(-1), { takeoverShortcut: true, fullScreen: true })
 })
+
+test('a volatile-wrapped switch still reads as on', () => {
+  const context = loadAssets({})
+  const form = { getSnapshot: () => ({ value: { takeoverShortcut: { get: () => true }, fullScreen: false } }) }
+  assert.deepEqual({ ...context.readPanelOptions(form) }, { takeoverShortcut: true, fullScreen: false })
+})

@@ -303,9 +303,21 @@ function readPanelOptions(form) {
   } catch {
     value = {}
   }
+  // A served document normally carries plain literals, but a volatile field
+  // can arrive wrapped; accept both shapes so a switch never reads as off.
+  const on = (raw) => {
+    if (raw !== null && typeof raw === 'object' && typeof raw.get === 'function') {
+      try {
+        return raw.get() === true
+      } catch {
+        return false
+      }
+    }
+    return raw === true
+  }
   return {
-    takeoverShortcut: value?.takeoverShortcut === true,
-    fullScreen: value?.fullScreen === true,
+    takeoverShortcut: on(value?.takeoverShortcut),
+    fullScreen: on(value?.fullScreen),
   }
 }
 

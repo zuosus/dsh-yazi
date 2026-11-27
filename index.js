@@ -62,11 +62,27 @@ export const Config = z.object({
   idleMinutes: z.number().step(1).min(0).max(720).default(DEFAULTS.idleMinutes).description('空闲多少分钟后结束 yazi 进程（0 = 永不回收）'),
   maxSessions: z.number().step(1).min(1).max(32).default(DEFAULTS.maxSessions).description('同时保留的 yazi 进程上限'),
   editor: z.string().default('').description('传给 yazi 的 EDITOR（留空 = 沿用环境变量）'),
-  takeoverShortcut: z.boolean().default(DEFAULTS.takeoverShortcut)
+  takeoverShortcut: z.boolean().default(DEFAULTS.takeoverShortcut).volatile()
     .description('Yazi 标签可见时，用 ⌘P / Ctrl+P 打开 yazi，而不是「文件」面板'),
-  fullScreen: z.boolean().default(DEFAULTS.fullScreen)
+  fullScreen: z.boolean().default(DEFAULTS.fullScreen).volatile()
     .description('让 yazi 占满整个会话区域（隐藏输入框等编辑元素，标签栏保留以便切回）'),
 })
+
+/**
+ * Read a boolean that may be a cordis Volatile wrapper.
+ * Volatile fields validate to `{ get() }` so the Host can read the live value
+ * without restarting the plugin; a plain literal is accepted too.
+ */
+function boolOf(value) {
+  if (value !== null && typeof value === 'object' && typeof value.get === 'function') {
+    try {
+      return value.get() === true
+    } catch {
+      return false
+    }
+  }
+  return value === true
+}
 
 /** Normalize the patch row's config into spawn-ready values. */
 export function normalizeConfig(raw = {}) {
@@ -83,8 +99,8 @@ export function normalizeConfig(raw = {}) {
     idleMinutes: nonNegative(raw.idleMinutes, DEFAULTS.idleMinutes),
     maxSessions: Math.round(positive(raw.maxSessions, DEFAULTS.maxSessions)),
     editor: editor.length > 0 ? editor : undefined,
-    takeoverShortcut: raw.takeoverShortcut === true,
-    fullScreen: raw.fullScreen === true,
+    takeoverShortcut: boolOf(raw.takeoverShortcut),
+    fullScreen: boolOf(raw.fullScreen),
   }
 }
 
