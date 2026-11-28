@@ -867,3 +867,15 @@ test('the view mounts the terminal with focus, not only the shortcut', () => {
   const view = BUNDLE.slice(start + marker.length)
   assert.match(view, /autoFocus:\s*true/, 'the view must mount the terminal with autoFocus')
 })
+test('Reopen ends this session\'s PTY before it remounts', () => {
+  // Reopen used to work by accident: closing the socket killed yazi, so a
+  // remount got a fresh process. Now that a socket close only detaches the
+  // panel, the button has to say what the README promises — kill, then start
+  // over — or it would silently turn into a no-op repaint.
+  const marker = '// ==== src/client/main.js ===='
+  const start = BUNDLE.indexOf(marker)
+  assert.ok(start > 0, 'the bundle must contain the view source')
+  const view = BUNDLE.slice(start + marker.length)
+  assert.match(view, /killRef/, 'the view must hold a way to end this session\'s PTY')
+  assert.match(view, /killRef\.current[^\n]*kill\(\)/, 'Reopen must call kill()')
+})

@@ -20,8 +20,13 @@ README 的表格本来承诺「Switch to another view tab → Socket detaches; y
   同一套用例跑修复前代码（`/tmp/prefix-src`）得 6/11：第二只 yazi 被 spawn（`spawns=2`）、返回后画面回到
   `alpha.txt,inner.txt` 根目录、光标落到 `sub1`——与用户描述完全一致，证明这是该 bug 而非环境问题。
 - **测试先行**：`test/pty.test.js` 新增 3 条（close 帧不杀 PTY、重开不二次 spawn、kill 仍生效；`fakeSocket`
-  补 `destroy()` 与 `clientCloseFrame()`）。先跑确认 2 条因行为缺失而红，改后 `make check` 198 条全绿。
-- **代价**：改动 1 处分支（删 1 行加注释），无接口、协议、配置变化；不新增进程或状态。
+  补 `destroy()` 与 `clientCloseFrame()`），`test/client.test.js` 新增 1 条（Reopen 必须先 kill）。先跑确认对应用例为红（pty 2 条、client 1 条），改后 `make check` 199 条全绿。
+- **Reopen 必须显式 kill**：原来工具栏 Reopen 只 bump `generation`，重挂时靠「关闭 socket 会杀 PTY」顺带拿到新进程；
+  这条隐式路径被修复后不复存在，若不补，Reopen 会退化成「重连同一个 yazi」的空操作。现在视图持有一个 `killRef`
+  （`terminal.kill()`），点击时先发 `kill` 再 bump `generation`，重挂后 `obtain()` 因会话已终止而 spawn 新 yazi。
+  真机验证：kill 后 `isLive=false`，随后 obtain 得到**新 pid**并重新落在工作区根目录（4/4 通过）。
+- **副产物是好的**：浏览器刷新/页面跳转关掉 socket 时 yazi 也不再被误杀，回来仍是原状态；真正回收靠空闲回收与插件卸载。
+- **代价**：Host 侧 1 处分支（删 1 行加注释），客户端 Reopen 补 1 处 `killRef` 接线；无协议、配置变化，不新增进程或状态。
 - 版本不变（补丁级修复，随下次发布）。
 
 ## DEC-030 2026-11-28 终端列数留 1 列余量，避免 yazi 右缘被裁

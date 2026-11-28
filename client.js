@@ -836,6 +836,9 @@ window.__ModuleLoader__.load({
       // mirrored live, so toggling one never needs a page reload.
       const [options, setOptions] = React.useState(() => readPanelOptions(form))
       const focusRef = React.useRef(null)
+      // Ending the PTY is an explicit act now: a socket close only detaches the
+      // panel, so Reopen must ask the Host for a fresh yazi itself.
+      const killRef = React.useRef(null)
       const [serverEpoch, setServerEpoch] = React.useState(null)
 
       // A Host restart rebuilds its routes, so a long-lived page must reconnect
@@ -938,9 +941,11 @@ window.__ModuleLoader__.load({
         }
 
         focusRef.current = () => terminal.focus()
+        killRef.current = () => terminal.kill()
 
         return () => {
           focusRef.current = null
+          killRef.current = null
           terminal.dispose()
         }
       }, [generation, sessionId, projected, serverEpoch])
@@ -964,7 +969,13 @@ window.__ModuleLoader__.load({
             key: 'restart',
             type: 'button',
             className: 'dshyz-btn',
-            onClick: () => setGeneration((n) => n + 1),
+            // Kill first: the remount only detaches and reattaches, so without
+            // an explicit kill Reopen would show the same yazi again instead of
+            // the fresh one the label promises.
+            onClick: () => {
+              killRef.current?.()
+              setGeneration((n) => n + 1)
+            },
           }, t('panel.restart')),
         ]),
         h('div', { key: 'stage', className: 'dshyz-stage' }, [
