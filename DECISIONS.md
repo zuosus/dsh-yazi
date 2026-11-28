@@ -1,6 +1,31 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-032 2026-11-28 重挂时补发 cols/rows 才让 resync 生效，并修掉重复的列余量
+
+用户在 DEC-031 修复后报告第二层症状：切回来状态确实保住了，但整屏全黑，只有按 `hl` 移动光标时被碰到的那几行才重绘。
+
+- **根因：`resync` 从来没被发出过。** 路由只在升级请求的 query 里带整数 `cols`/`rows` 时才回 `resync`，
+  而客户端 `socketUrl(query)` 只传了 `sid`（见 `main.js` 的 `query: { sid: sessionId }`），于是那条整屏重绘路径是死代码。
+  第一层 bug 存在时它被掩盖了：切标签会杀掉 yazi，下次得到的是全新进程的完整首绘，没人需要 resync。
+  DEC-031 让进程活下来之后，重挂拿到的是一个"已经画过、且屏幕内容只在旧 xterm 里"的 yazi，新 xterm 是空白，
+  而 Host 又不发 resync → 全黑，直到按键触发局部重绘。这与用户描述逐字吻合。
+- **修复一：开连接时就带上尺寸。** `terminal.js` 在构建 URL 前先 `fitQuietly()`，把 `term.cols - 1`、`term.rows`
+  写进 query，路由因此能发 `resync`。
+- **修复二：resync 不再重复扣列余量。** 原先 `safeCols = cols - PTY_COLUMN_SLACK`，而 `cols` 已经是客户端扣过余量的
+  PTY 宽度；修一之后每次重挂都会再多扣一列，悄悄把 PTY 变窄、抵消 DEC-030 的一列纪律。现在 `resync` 原样采用
+  上报宽度，只做 ±1 列抖动：`cols → cols - 1 → cols`。
+- **验证方式（关键）**：不能只看"收到字节"。用 `@xterm/headless` 在两侧各建一个**真实 xterm**，第二个从空白开始，
+  经真实路由 + 真实 `YaziSessions` + 真实 PTY + 真实 yazi 驱动，然后**逐行比对两块屏幕**：30 行全非空、逐行一致，
+  共 6/6 通过。测试过程中两个坑值得记：xterm 的 `write` 是异步的，读屏前必须等回调；以及 in-harness 若在 resync
+  之后立刻再发一次同尺寸，会把 ±1 列抖动抹平，从而假性失败（这正是真实客户端不会做的顺序，因为 `onopen` 先于 resync）。
+- **测试先行**：`test/terminal.test.js` 新增/重写 4 条（开连接 query 必须带 cols/rows、connecting 上报的 URL 同时带
+  sid/cols/rows、resync 只抖一列并回到上报宽度、resync 不得二次扣余量），并把 `socketUrl` 测试桩改成真实反射 query
+  （否则新用例观察不到 URL）。先确认全红，改后 `make check` 200 条全绿。
+- **代价**：客户端 2 处（开连接带尺寸、resync 去重扣列）；无协议、路由、配置变化。每个重挂多一次 `fitQuietly()`，
+  本来就要在字体就绪后做一次，成本可忽略。
+- 版本不变（补丁级修复，随下次发布）。
+
 ## DEC-031 2026-11-28 浏览器关闭 socket 只结束挂接，绝不再顺带终止 yazi
 
 用户报告：在 yazi 标签里移动光标、进入子目录，切到别的标签再切回来，yazi 像被 reset 一样回到工作区第一个条目。

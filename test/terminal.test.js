@@ -10,7 +10,8 @@ const SOURCE = readFileSync(join(ROOT, 'src', 'client', 'terminal.js'), 'utf8')
 
 /** Load terminal.js plus a socketUrl stub into a fresh context. */
 function loadTerminal() {
-  const context = { console }
+  // The bundle's socketUrl builds a URL, so the sandbox needs the global.
+  const context = { console, URL }
   context.globalThis = context
   vm.createContext(context)
   context.__reports = []
@@ -23,7 +24,12 @@ function loadTerminal() {
     { filename: 'assets.js' },
   )
   vm.runInContext(
-    'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' +
+    // Mirror the real socketUrl: reflect the query onto the URL, so a test can
+    // assert what the panel actually asks the Host for.
+    'function socketUrl(query) { const u = new URL(' + JSON.stringify('ws://test/pty') + '); ' +
+      'for (const k of Object.keys(query)) { const v = query[k]; ' +
+      'if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v)) } ' +
+      'return u.toString() }\n' +
       'function reportDiagnostic(phase, detail) { __reports.push({ phase, detail }) }\n' +
       'function readTerminalFont(doc) { return __font }\n' +
       SOURCE,
@@ -181,26 +187,44 @@ test('an exit without a numeric code reports null', () => {
   assert.deepEqual(events.at(-1), { type: 'exit', code: null })
 })
 
-test('a resync message asks for a detour then the safe size', () => {
-  const { socket, timers } = harness()
-  socket.readyState = 1
-  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 100, rows: 30 }) })
-  const first = JSON.parse(socket.sent.at(-1))
-  assert.deepEqual(first, { t: 'size', cols: 98, rows: 30 })
-  // The safe size follows on the scheduled timer; one column stays in reserve.
-  timers.at(-1)()
-  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 99, rows: 30 })
+test('an opening socket reports its dimensions so the Host can plan a repaint', () => {
+  // The route only sends `resync` when the connection carries cols/rows. This
+  // client used to send `sid` alone, so `resync` was never emitted and a
+  // reattached panel — a live yazi that has already painted — received nothing
+  // to redraw with and stayed black until a keypress forced a partial repaint.
+  const { socket, term } = harness()
+  assert.match(socket.url, /[?&]cols=\d+/, 'the socket URL must carry cols')
+  assert.match(socket.url, /[?&]rows=\d+/, 'the socket URL must carry rows')
+  assert.ok(Number(new RegExp('[?&]cols=(\\d+)').exec(socket.url)[1]) >= 2, 'cols must be usable')
 })
 
-test('a resync detour keeps the same safety margin', () => {
+test('a resync detours by one column and returns to the width it was told', () => {
   const { socket, timers } = harness()
   socket.readyState = 1
-  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 100, rows: 30 }) })
-  // The one-column detour fires SIGWINCH; both steps stay one column short of
-  // the container's cell count so yazi never paints into the clipped edge.
-  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 98, rows: 30 })
+  // `resync` echoes the connection query, which already carries a PTY width —
+  // the panel subtracted the safety slack when it opened the socket. Subtracting
+  // it again here would leave the PTY two columns narrow and quietly undo the
+  // one-column grid discipline.
+  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 99, rows: 30 }) })
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 98, rows: 30 },
+    'the detour is exactly one column, which is what fires SIGWINCH')
   timers.at(-1)()
-  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 99, rows: 30 })
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 99, rows: 30 },
+    'and it settles back on the width the Host reported')
+})
+
+test('the resync width matches the width sent on open, with no double slack', () => {
+  const { socket, term, timers } = harness()
+  socket.readyState = 1
+  // socket.onopen sends the PTY width for a 100-column grid.
+  socket.onopen()
+  const opening = JSON.parse(socket.sent.at(-1))
+  assert.equal(opening.cols, term.cols - 1, 'one column of slack, exactly')
+  // The Host echoes that same width back in resync; the detour must land on it.
+  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: opening.cols, rows: term.rows }) })
+  timers.at(-1)()
+  assert.equal(JSON.parse(socket.sent.at(-1)).cols, opening.cols,
+    'a reattach must not shrink the PTY further than the opening slack')
 })
 
 test('a resync with non-integer dimensions is ignored', () => {
@@ -304,7 +328,12 @@ test('mount reports the socket URL it is about to open', () => {
   })
   const report = context.__reports.find((entry) => entry.phase === 'connecting')
   assert.ok(report, 'the connecting report must be sent')
-  assert.equal(report.detail.url, 'ws://test/pty')
+  assert.match(report.detail.url, /^ws:\/\/test\/pty\?/, 'the report must carry the real socket URL')
+  // The opening query is what tells the Host whether this is a fresh yazi or a
+  // reattached one that still needs a full repaint.
+  assert.match(report.detail.url, /[?&]sid=s1/)
+  assert.match(report.detail.url, /[?&]cols=\d+/)
+  assert.match(report.detail.url, /[?&]rows=\d+/)
 })
 
 test('a rejected socket reports the close code to the Host', () => {

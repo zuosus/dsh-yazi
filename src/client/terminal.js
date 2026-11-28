@@ -61,12 +61,24 @@ function mountYaziTerminal(options) {
   term.loadAddon(fit)
   term.open(stage)
   // The panel may still be off-screen on the first frame; fit again once the
-  // layout has real dimensions.
+  // layout has real dimensions. Fit before the URL exists: the opening query
+  // has to carry the grid size, because that is what lets the Host tell a
+  // fresh yazi apart from a reattached one that already painted.
   fitQuietly()
+
+  // The Host's `resync` (its only repaint trigger) requires cols/rows on the
+  // connection. Sending `sid` alone made that message unreachable: a returning
+  // panel found a live yazi with nothing to redraw it and stayed black until a
+  // keypress forced a partial repaint. The safe-column slack applies here too.
+  const opening = {
+    ...query,
+    cols: Math.max(1, term.cols - PTY_COLUMN_SLACK),
+    rows: term.rows,
+  }
 
   let url = ''
   try {
-    url = socketUrl(query)
+    url = socketUrl(opening)
   } catch (error) {
     report('url-failed', { message: error?.message })
     throw error
@@ -122,7 +134,11 @@ function mountYaziTerminal(options) {
       const cols = message.cols
       const rows = message.rows
       if (Number.isInteger(cols) && Number.isInteger(rows)) {
-        const safeCols = Math.max(2, cols - PTY_COLUMN_SLACK)
+        // `cols` is the PTY width this connection already reported, slack
+        // included. Detour by exactly one column to fire SIGWINCH, then settle
+        // back on it — subtracting the slack again would make every reattach
+        // one column narrower than the panel.
+        const safeCols = Math.max(2, cols)
         send({ t: 'size', cols: Math.max(1, safeCols - 1), rows })
         win.setTimeout(() => send({ t: 'size', cols: safeCols, rows }), 60)
       }
