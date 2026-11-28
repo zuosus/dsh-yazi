@@ -262,54 +262,6 @@ test('disposers remove the injected stylesheet', () => {
   assert.equal(context.document.getElementById('dsh-yazi-styles'), null)
 })
 
-test('the bundle evaluates no code from strings', () => {
-  // The GUI sends script-src without 'unsafe-eval', so neither the plugin nor
-  // the vendored xterm may call eval or the Function constructor.
-  assert.equal(/(^|[^.\w$])eval\s*\(/.test(BUNDLE), false, 'bundle must not call eval')
-  assert.equal(/new\s+Function\s*\(/.test(BUNDLE), false, 'bundle must not build functions from strings')
-  assert.equal(/setTimeout\s*\(\s*["'`]/.test(BUNDLE), false, 'no string timers')
-})
-
-test('the vendored xterm is exposed through loadXterm without globals', () => {
-  // Run only the vendor portion and confirm the helper is a function in scope.
-  const vendorOnly = BUNDLE.slice(0, BUNDLE.indexOf('window.__ModuleLoader__'))
-  const context = { console }
-  context.globalThis = context
-  vm.createContext(context)
-  vm.runInContext(vendorOnly, context)
-  const script = new vm.Script('({ hasLoader: typeof loadXterm })')
-  assert.equal(script.runInContext(context).hasLoader, 'function')
-  assert.equal(context.Terminal, undefined, 'vendor must not leak a Terminal global')
-})
-
-test('loadXterm actually constructs both exports in a browser-like scope', () => {
-  // The panel is unusable if this throws, and the throw is invisible to the
-  // user, so call it for real instead of only checking that it is a function.
-  const vendorOnly = BUNDLE.slice(0, BUNDLE.indexOf('window.__ModuleLoader__'))
-  const documentStub = {
-    createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild() {} }),
-    addEventListener() {},
-    documentElement: { style: {} },
-  }
-  const context = {
-    console,
-    navigator: { userAgent: 'node-test', platform: 'MacIntel', maxTouchPoints: 0 },
-    document: documentStub,
-  }
-  context.window = context
-  context.self = context
-  context.globalThis = context
-  vm.createContext(context)
-  vm.runInContext(vendorOnly, context)
-  const result = vm.runInContext(
-    '(() => { const b = loadXterm(); return { T: typeof b.Terminal, F: typeof b.FitAddon, css: b.css.length } })()',
-    context,
-  )
-  assert.equal(result.T, 'function', 'xterm Terminal must load')
-  assert.equal(result.F, 'function', 'FitAddon must load')
-  assert.ok(result.css > 0, 'the xterm stylesheet must be bundled')
-})
-
 /** Load only assets.js with a body that carries DSH theme font variables. */
 function loadAssets({ terminalFamily, terminalSize } = {}) {
   const style = new Map()

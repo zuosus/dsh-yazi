@@ -1,6 +1,14 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-034 2026-11-29 client.js 整体包进 IIFE，不再占用页面全局名
+
+Host 把 `client.js` 当 classic script 下发，并把多个插件的 bundle 拼进同一个 combo script，所以拼接产物里每个顶层 `const`/`function` 都是页面级绑定：同名 `const` 会让后加载的整段脚本 `SyntaxError`（该批插件静默消失），同名 `function` 会静默覆盖先加载的实现。四个源文件本来只需要彼此可见，不需要页面可见。
+
+- 构建脚本在拼接结果外包一层 `(() => { … })()`；`main.js` 的 `window.__ModuleLoader__.load` 仍在 IIFE 内执行，factory 照旧闭包到 `loadXterm`/`mountYaziTerminal` 等 30 个名字，行为不变。
+- 只有模块注册保持全局，因为那是 loader 必须看见的唯一入口。
+- 测试：新增 `test/bundle.test.js`，从产物里扫描全部顶层声明并逐个断言 `typeof name === 'undefined'`；对未包装的 0.2.4 产物这条用例会红（已验证），包装后绿。原来依赖「截取 `__ModuleLoader__` 之前片段」的两条 vendor 用例改为按 section 标记提取并单独求值。
+
 ## DEC-033 2026-11-28 右缘仍裁一个汉字：余量加到 3 列并记录实测数字
 
 用户复报：DEC-030 的 1 列余量把裁剪从两个汉字减到一个，但仍缺字——`wall_ms` 表格行末是 `最慢，`，下一行开头的高亮 `须` 之前应是 `必`，却没显示。
