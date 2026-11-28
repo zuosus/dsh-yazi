@@ -114,6 +114,13 @@ window.__ModuleLoader__.load({
             // No cwd hint: the Host reads the session's workspace itself. A
             // hint from here would be the live directory, i.e. the worktree.
             query: { sid: sessionId },
+            // Selecting the Yazi tab mounts this view, and DSH moves no focus
+            // into a view it just rendered — so without this the panel showed
+            // yazi but ignored the keyboard until the user clicked it. Safe to
+            // take focus here: this effect only runs while the panel is the
+            // selected view, so the composer it might otherwise steal from is
+            // not on screen.
+            autoFocus: true,
             notify(event) {
               if (event.type === 'connecting') return
               if (event.type === 'ready') {

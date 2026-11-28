@@ -1,6 +1,14 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-024 2026-11-28 xterm 的 open() 不会移动焦点，"点一下才灵"就是焦点没交出去
+
+`term.open(el)` 只把 DOM 挂上去，`document.activeElement` 原地不动；键盘事件只发给聚焦元素，所以
+面板看得见却"听不见"。鼠标点击之所以能修好，是因为点中了 xterm 的 `.xterm-helper-textarea`——
+浏览器替我们补了 `focus()`。凡是嵌入 xterm 的视图，挂载后都要显式 `term.focus()`；验证时不要只看
+"终端渲染出来了"，要断言 `activeElement` 是 `.xterm-helper-textarea`，并真的敲几个键看它们进的是
+终端还是输入框。
+
 ## LES-022 2026-11-27 workingDirectory 不是"项目"，它是会被 Host 移动的游标
 
 把 `ctx.workingDirectory.get(session)` 当作"这个会话的项目目录"来用，会在会话进入 worktree 后

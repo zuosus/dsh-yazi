@@ -1,6 +1,31 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-029 2026-11-28 Yazi 视图挂载时主动聚焦终端（修复切 tab 后键盘无响应）
+
+用户报告：切到 Yazi 标签后 yazi 不接收键盘，必须先用鼠标点一下面板。根因不是 WebSocket 或 PTY，
+而是浏览器焦点：`mountYaziTerminal` 只调用 `term.open(stage)`，而 xterm 的 `open()` 不会移动焦点。
+
+- **实测证据**：用 Playwright + 真 Chrome 跑同一段 xterm 代码，先让一个 composer 类元素持有焦点再
+  `open()`，`document.activeElement` 仍是那个元素；此时敲 `abc`，字符全部落进 composer
+  （`oldTyped: "|composer:abc"`）。改成 `open()` 后显式 `term.focus()`，焦点落到
+  `.xterm-helper-textarea`，`abc` 进入终端且 composer 保持空（`composerUntouched: true`）。
+- **为什么之前"点一下就好"**：鼠标点击落在 xterm 的 helper textarea 上，是浏览器默认行为替我们做了
+  这件事。焦点本来就没有交给终端，点击只是补上了缺失的那一步。
+- **为什么必须挂载时聚焦**：DSH 的 `conversation.view` 槽位用 `{ only: viewId }` 渲染（见
+  dsh-client-ui-renderer），切走即卸载、切回即重新挂载。所以"只在 ready 后聚焦一次"会漏掉
+  第二次切回；挂在挂载路径上才与卸载/挂载的节奏一致。
+- **在 greeting 之前聚焦，不等到 ready**：终端对象在 `open()` 后就接受按键，早聚焦可以避免
+  yazi 还在绘制时敲的键落进 composer。已有测试断言 greeting 不会二次聚焦。
+- **`autoFocus` 是参数而非硬编码**：默认 `true`，传 `false` 可挂载但不抢焦点。这样"切过去只是想
+  看 yazi 状态、不想打字"的场景仍有出口，也让测试能分别验证两条路径。
+- **`focus()` 收敛为一个函数**：原先返回对象里的内联 `focus` 与新增的挂载路径会各写一份，合并成
+  模块内 `focus()`，并统一加 `disposed` 守卫——否则 dispose 后调用会对已销毁的终端操作。
+- **测试**：新增 5 条（挂载即聚焦、greeting 不二次聚焦、dispose 后不聚焦、`autoFocus: false`
+  不抢焦点、视图确实传 `autoFocus: true` 的产物断言）。先跑确认 3 条 focus 用例因行为缺失而红，
+  改后 194 条全绿（`make check`）。
+- 版本不变（补丁级修复，随下次发布）。
+
 ## DEC-028 2026-11-27 统一 README hero 图约定：hero.png（PNG / 根目录 / README 引用 / files 收录）
 
 用户要求把 hero 图统一到约定：文件名恰好为 `hero.png`、PNG 格式、位于仓库根目录、由 README.md 与 README.zh.md 以 `./hero.png` 引用，并收录进 package.json 的 `files`。

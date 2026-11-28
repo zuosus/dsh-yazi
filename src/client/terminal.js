@@ -18,11 +18,16 @@
  *   { type: 'error', kind }
  *   { type: 'closed' }
  * @param options.win     Window-like object (defaults to `window`).
- * @returns {{ dispose: Function, resize: Function, kill: Function, send: Function }}
+ * @param options.autoFocus
+ *   Take the keyboard on mount. Defaults to true: DSH renders a view without
+ *   moving focus into it, so without this the panel is visible but deaf until
+ *   the user clicks it. Pass false to mount without stealing focus.
+ * @returns {{ dispose: Function, resize: Function, kill: Function, send: Function, focus: Function }}
  */
 function mountYaziTerminal(options) {
   const { stage, bundle, query, notify } = options
   const win = options.win ?? window
+  const autoFocus = options.autoFocus !== false
   const { Terminal, FitAddon } = bundle
   // assets.js supplies the reporter in the built bundle; a unit test may load
   // this file alone, so the reference is guarded rather than assumed.
@@ -176,6 +181,28 @@ function mountYaziTerminal(options) {
 
   const inputSubscription = term.onData((data) => send({ t: 'in', d: data }))
 
+  /**
+   * Give the keyboard to the terminal.
+   *
+   * xterm's `focus()` targets its hidden helper textarea, which is what makes
+   * keystrokes reach the PTY. DSH itself never moves focus into a view it just
+   * rendered, so this is the panel's own job — the shortcut path and the mount
+   * path both end up here.
+   */
+  function focus() {
+    if (disposed) return
+    try {
+      term.focus?.()
+    } catch {
+      // A disposed terminal has nothing to focus.
+    }
+  }
+
+  // Take the keyboard as soon as the panel exists rather than waiting for the
+  // greeting: typing while yazi is still painting should not be dropped, and
+  // the browser only routes keys to a focused element.
+  if (autoFocus) focus()
+
   if (typeof win.ResizeObserver === 'function') {
     observer = new win.ResizeObserver(scheduleFit)
     observer.observe(stage)
@@ -187,13 +214,7 @@ function mountYaziTerminal(options) {
   return {
     resize: scheduleFit,
     send,
-    focus() {
-      try {
-        term.focus?.()
-      } catch {
-        // A disposed terminal has nothing to focus.
-      }
-    },
+    focus,
     kill() {
       send({ t: 'kill' })
     },

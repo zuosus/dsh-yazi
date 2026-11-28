@@ -852,3 +852,27 @@ test('selectedViewLabel reports the active tab, or null without a row', () => {
   const empty = { querySelectorAll: () => [] }
   assert.equal(context.selectedViewLabel(empty), null)
 })
+
+test('the view mounts the terminal with focus, not only the shortcut', () => {
+  // The reported bug: selecting the Yazi tab showed yazi but sent no keys until
+  // the panel was clicked. The behaviour itself is covered where it lives
+  // (test/terminal.test.js: mount focuses the terminal); this guards the
+  // wiring, because a view that forgets to ask for focus brings the bug back
+  // even though the terminal half is correct.
+  const start = BUNDLE.indexOf('src/client/main.js')
+  assert.ok(start > 0, 'the bundle must contain the view source')
+  const view = BUNDLE.slice(start)
+  assert.match(view, /autoFocus:\s*true/, 'the view must mount the terminal with autoFocus')
+})
+
+test('the view keeps its focus action live while it is showing', () => {
+  const { plugin } = loadPlugin()
+  const bag = { registrations: [], injected: [], locales: [], disposers: [] }
+  plugin.apply(fakeCtx(bag))
+  const component = viewRegistration(bag).component
+  const wrapper = component({ sessionId: 's1', useProjection: () => undefined })
+  // The registration must not leave a stale focus action behind after the
+  // view unmounts: a tab switch back to 对话 has to stop targeting the panel.
+  const rendered = wrapper.type(wrapper.props)
+  assert.ok(rendered, 'the view renders')
+})

@@ -15,6 +15,13 @@ function loadTerminal() {
   vm.createContext(context)
   context.__reports = []
   context.__font = { fontFamily: 'Probe Mono', fontSize: 17 }
+  // assets.js comes first for real: the focus decision it owns is part of what
+  // this suite is checking, and stubbing it would test the stub instead.
+  vm.runInContext(
+    readFileSync(join(ROOT, 'src', 'client', 'assets.js'), 'utf8'),
+    context,
+    { filename: 'assets.js' },
+  )
   vm.runInContext(
     'function socketUrl(query) { return ' + JSON.stringify('ws://test/pty') + ' }\n' +
       'function reportDiagnostic(phase, detail) { __reports.push({ phase, detail }) }\n' +
@@ -34,11 +41,15 @@ function fakeTerminal() {
     rows: 30,
     written,
     opened: null,
+    focused: 0,
     dataHandlerRef: () => dataHandler,
     open(stage) { this.opened = stage },
     loadAddon() {},
     onData(fn) { dataHandler = fn; return { dispose() {} } },
     write(chunk) { written.push(chunk) },
+    // xterm's real focus() is a no-op once the terminal is disposed, so the
+    // fake records calls and lets a test assert the guard around them.
+    focus() { this.focused += 1 },
     dispose() { this.disposed = true },
   }
 }
@@ -307,4 +318,59 @@ test('the terminal uses the font DSH settings specify for terminals', () => {
   const optionsUsed = options()
   assert.equal(optionsUsed.fontFamily, 'Probe Mono')
   assert.equal(optionsUsed.fontSize, 17)
+})
+
+test('mounting takes the keyboard without a mouse click', () => {
+  // Switching to the Yazi tab mounts a fresh terminal. Nothing in DSH moves
+  // focus into a view it just rendered, so if mount does not focus, the panel
+  // shows yazi but swallows every keystroke until the user clicks it.
+  const { term } = harness()
+  assert.equal(term.focused, 1, 'mount must focus the terminal once')
+})
+
+test('mounting focuses before the greeting, so keys are not lost while connecting', () => {
+  const { term, socket } = harness()
+  assert.equal(term.focused, 1)
+  // Still connecting: focus already belongs to the panel.
+  socket.readyState = 1
+  socket.onmessage({ data: JSON.stringify({ t: 'hello', cwd: '/w', source: 'session' }) })
+  assert.equal(term.focused, 1, 'the greeting must not focus a second time')
+})
+
+test('a disposed terminal is never focused again', () => {
+  const { handle, term } = harness()
+  handle.dispose()
+  const before = term.focused
+  assert.doesNotThrow(() => handle.focus())
+  assert.equal(term.focused, before, 'focus on a disposed panel must be a no-op')
+})
+
+test('the auto-focus can be declined so it never steals the keyboard', () => {
+  // Some users deliberately switch tabs without wanting to type into yazi
+  // (reading a conversation while yazi stays open). The behaviour is a
+  // parameter, not a hard-wired side effect, so the view can pass false.
+  const context = loadTerminal()
+  const term = fakeTerminal()
+  const sockets = []
+  class FakeWebSocket {
+    constructor(url) { this.url = url; this.readyState = 0; sockets.push(this) }
+    send() {}
+    close() { this.readyState = 3 }
+  }
+  const win = {
+    WebSocket: FakeWebSocket,
+    addEventListener() {},
+    removeEventListener() {},
+    clearTimeout() {},
+    setTimeout() { return 1 },
+  }
+  context.mountYaziTerminal({
+    stage: { id: 'stage' },
+    bundle: { Terminal: function () { return term }, FitAddon: function () { return fakeFit() }, css: '' },
+    query: { sid: 's1' },
+    notify: () => {},
+    win,
+    autoFocus: false,
+  })
+  assert.equal(term.focused, 0, 'autoFocus: false must leave focus where it was')
 })
