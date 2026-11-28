@@ -24,6 +24,11 @@
  *   the user clicks it. Pass false to mount without stealing focus.
  * @returns {{ dispose: Function, resize: Function, kill: Function, send: Function, focus: Function }}
  */
+// FitAddon measures the container with a fractional CSS cell width, while xterm
+// paints on a device-pixel-rounded grid. Reserving one column keeps yazi from
+// drawing its rightmost glyph past the visible edge of the panel.
+const PTY_COLUMN_SLACK = 1
+
 function mountYaziTerminal(options) {
   const { stage, bundle, query, notify } = options
   const win = options.win ?? window
@@ -94,7 +99,7 @@ function mountYaziTerminal(options) {
 
   function syncSize() {
     fitQuietly()
-    send({ t: 'size', cols: term.cols, rows: term.rows })
+    send({ t: 'size', cols: Math.max(1, term.cols - PTY_COLUMN_SLACK), rows: term.rows })
   }
 
   function scheduleFit() {
@@ -117,8 +122,9 @@ function mountYaziTerminal(options) {
       const cols = message.cols
       const rows = message.rows
       if (Number.isInteger(cols) && Number.isInteger(rows)) {
-        send({ t: 'size', cols: Math.max(1, cols - 1), rows })
-        win.setTimeout(() => send({ t: 'size', cols, rows }), 60)
+        const safeCols = Math.max(2, cols - PTY_COLUMN_SLACK)
+        send({ t: 'size', cols: Math.max(1, safeCols - 1), rows })
+        win.setTimeout(() => send({ t: 'size', cols: safeCols, rows }), 60)
       }
       return
     }
@@ -202,6 +208,16 @@ function mountYaziTerminal(options) {
   // greeting: typing while yazi is still painting should not be dropped, and
   // the browser only routes keys to a focused element.
   if (autoFocus) focus()
+
+  // The terminal font can arrive after mount (theme font or @font-face). When
+  // its metrics settle, xterm recalculates the cell size without changing the
+  // container: re-fit here so the grid never stays wider than the view.
+  const fonts = win.document?.fonts
+  if (fonts && typeof fonts.ready?.then === 'function') {
+    void fonts.ready.then(() => {
+      if (!disposed) scheduleFit()
+    })
+  }
 
   if (typeof win.ResizeObserver === 'function') {
     observer = new win.ResizeObserver(scheduleFit)

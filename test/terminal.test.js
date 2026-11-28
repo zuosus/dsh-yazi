@@ -76,7 +76,11 @@ function harness() {
   }
   const term = fakeTerminal()
   let terminalOptions = null
+  let fontsReadyResolve
+  const fontsReady = new Promise((resolve) => { fontsReadyResolve = resolve })
+  const documentStub = { fonts: { ready: fontsReady } }
   const win = {
+    document: documentStub,
     WebSocket: FakeWebSocket,
     ResizeObserver: class {
       constructor(cb) { this.cb = cb }
@@ -104,7 +108,7 @@ function harness() {
     notify: (event) => events.push(JSON.parse(JSON.stringify(event))),
     win,
   })
-  return { handle, socket: sockets[0], sockets, events, term, win, timers, context, options: () => terminalOptions }
+  return { handle, socket: sockets[0], sockets, events, term, win, timers, context, options: () => terminalOptions, fontsReadyResolve }
 }
 
 test('mount opens the terminal, observes the stage and announces connecting', () => {
@@ -113,12 +117,15 @@ test('mount opens the terminal, observes the stage and announces connecting', ()
   assert.deepEqual(events, [{ type: 'connecting' }])
 })
 
-test('opening the socket syncs the size', () => {
+test('opening the socket syncs the size with one column of slack', () => {
   const { socket, term } = harness()
   socket.readyState = 1
   socket.onopen()
+  // FitAddon uses the fractional CSS cell width; xterm renders on a rounded
+  // device-pixel grid. Reserving one column keeps the rightmost glyph from
+  // being clipped by the container.
   const sent = socket.sent.map((s) => JSON.parse(s))
-  assert.deepEqual(sent, [{ t: 'size', cols: term.cols, rows: term.rows }])
+  assert.deepEqual(sent, [{ t: 'size', cols: term.cols - 1, rows: term.rows }])
 })
 
 test('a hello message reports ready with the directory and source', () => {
@@ -174,16 +181,26 @@ test('an exit without a numeric code reports null', () => {
   assert.deepEqual(events.at(-1), { type: 'exit', code: null })
 })
 
-test('a resync message asks for a one-column detour then the real size', () => {
-  const { socket, timers, term } = harness()
+test('a resync message asks for a detour then the safe size', () => {
+  const { socket, timers } = harness()
   socket.readyState = 1
   socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 100, rows: 30 }) })
   const first = JSON.parse(socket.sent.at(-1))
-  assert.deepEqual(first, { t: 'size', cols: 99, rows: 30 })
-  // The real size follows on the scheduled timer.
+  assert.deepEqual(first, { t: 'size', cols: 98, rows: 30 })
+  // The safe size follows on the scheduled timer; one column stays in reserve.
   timers.at(-1)()
-  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 100, rows: 30 })
-  assert.ok(term.cols === 100)
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 99, rows: 30 })
+})
+
+test('a resync detour keeps the same safety margin', () => {
+  const { socket, timers } = harness()
+  socket.readyState = 1
+  socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: 100, rows: 30 }) })
+  // The one-column detour fires SIGWINCH; both steps stay one column short of
+  // the container's cell count so yazi never paints into the clipped edge.
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 98, rows: 30 })
+  timers.at(-1)()
+  assert.deepEqual(JSON.parse(socket.sent.at(-1)), { t: 'size', cols: 99, rows: 30 })
 })
 
 test('a resync with non-integer dimensions is ignored', () => {
@@ -343,6 +360,27 @@ test('a disposed terminal is never focused again', () => {
   const before = term.focused
   assert.doesNotThrow(() => handle.focus())
   assert.equal(term.focused, before, 'focus on a disposed panel must be a no-op')
+})
+
+test('re-fits once web fonts are ready, so the grid does not outgrow the container', async () => {
+  // FitAddon measures cell width at mount. On this page the terminal font can
+  // arrive later (theme font or an @font-face); when it does the cells get
+  // wider and the old column count paints past the right edge. A fonts-ready
+  // re-fit is what keeps the PTY size in sync with the final metrics.
+  const { socket, term, timers, fontsReadyResolve } = harness()
+  socket.readyState = 1
+  const before = term.cols
+  // Simulate the font swap: a wider cell means fewer columns fit.
+  term.cols = before - 2
+  fontsReadyResolve()
+  // The promise callback is microtask-scheduled; let it run, then the debounced
+  // fit timer.
+  await Promise.resolve()
+  assert.ok(timers.length > 0, 'fonts-ready must schedule a re-fit')
+  timers.at(-1)()
+  const last = JSON.parse(socket.sent.at(-1))
+  assert.equal(last.t, 'size')
+  assert.equal(last.cols, term.cols - 1, 'pty size must follow the re-fitted column count')
 })
 
 test('the auto-focus can be declined so it never steals the keyboard', () => {

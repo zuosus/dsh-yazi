@@ -1,6 +1,15 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-030 2026-11-28 终端列数留 1 列余量，避免 yazi 右缘被裁
+
+用户报告：yazi 视图里 README 预览的右缘被截断——`**实` 右边应是 `验期` 却看不到。根因方向：xterm 的 FitAddon 用**分数 CSS 单元格宽度**算列数（`floor(可用宽 / css.cell.width)`），而 xterm 实际按设备像素取整后的网格绘制；再叠加字体度量在挂载后才稳定（主题字体 / `@font-face`），初始算出的列数会偏大，yazi 按偏大的 PTY 列数排版，最右 1~数个字符被容器裁掉。
+
+- **PTY 列数保留 1 列余量**：`syncSize()` 发送 `term.cols - 1` 而不是 `term.cols`；`resync` 的 ±1 列抖动同样整体下移一格。xterm 自己的网格仍是满列，yazi 少画一列，右侧永远留出一个单元格的空白，不再出现裁字。
+- **字体就绪后重排**：挂载时挂 `document.fonts.ready.then(scheduleFit)`（带 `disposed` 守卫），字体度量稳定后再 fit 一次并把新尺寸同步给 PTY。这两件事分别覆盖「稳态余量」与「字体加载竞态」。
+- **Playwright 实测**：在真实 xterm + FitAddon 上，2314/900/380 三种容器宽度下调 fit 后，PTY 像素宽（`ptyCols * cellW`）都比可视 `.xterm-screen` 窄约 7.8px（恰好一个单元格），`xtermOverflow` 为 0。修复前两者相等，任何取整/字体误差都会直接裁字。
+- **测试先行**：新增 3 条断言（socket 尺寸带余量、resync 抖动保持余量、fonts.ready 触发重排），先确认全红，改后连同原有用例共 195 条全绿（`make check`）。
+- 版本不变（补丁级修复，随下次发布）。
 ## DEC-029 2026-11-28 Yazi 视图挂载时主动聚焦终端（修复切 tab 后键盘无响应）
 
 用户报告：切到 Yazi 标签后 yazi 不接收键盘，必须先用鼠标点一下面板。根因不是 WebSocket 或 PTY，

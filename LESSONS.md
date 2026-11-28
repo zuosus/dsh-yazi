@@ -1,6 +1,9 @@
 # LESSONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-025 2026-11-28 FitAddon 算出的列数不是「安全列数」，右缘要留余量
+
+把 `term.cols` 直接当 PTY 列数发给 yazi，首个/最右一个字符会被容器裁掉。FitAddon 用分数 CSS 单元格宽度做 `floor`，xterm 却按设备像素取整绘制；字体若在挂载后才稳定，单元格会变宽，旧的列数就画到可视区之外。凡是把 xterm 网格尺寸同步给一个 TUI 进程，都要发 `cols - 1`（留一格余量），并在 `document.fonts.ready` 后再 fit 一次。验证时不能只断言「发出去的 cols 是数字」，要断言 PTY 网格像素宽严格小于可视区宽。
 ## LES-024 2026-11-28 xterm 的 open() 不会移动焦点，"点一下才灵"就是焦点没交出去
 
 `term.open(el)` 只把 DOM 挂上去，`document.activeElement` 原地不动；键盘事件只发给聚焦元素，所以
