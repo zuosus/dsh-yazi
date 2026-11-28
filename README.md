@@ -2,17 +2,19 @@
 
 ![dsh-yazi hero](./hero.png)
 
+## Screenshots
+
+The Yazi tab in a DSH session, and a file opened from Yazi in Neovim:
+
+| Yazi panel | File opened in Neovim |
+|---|---|
+| ![Yazi panel](./screenshots/yazi.png) | ![File opened in Neovim](./screenshots/nvim.png) |
+
 [中文文档](./README.zh.md)
 
 Adds a **Yazi** tab to the session's view tab row — beside `对话` and `轨迹` —
 via the `conversation.view` slot. Selecting it renders the real local `yazi`
 file manager in a genuine PTY, rooted at the workspace the session belongs to.
-
-That is deliberately **not** the session's live working directory: entering a
-worktree moves that directory into `<checkout>/.agents/worktrees/<name>`, while
-the project itself stays the workspace path. The panel is a view of the
-project, so it opens the workspace; the live directory is only a fallback for a
-session with no workspace record.
 
 ## How it works
 
@@ -64,24 +66,6 @@ browser / desktop page              Host (this package)
 | `maxSessions` | `8` | Cap on live PTYs; the least recently used unattached one is evicted |
 | `editor` | unset | Value exported as `EDITOR` inside yazi |
 | `telemetryLevel` | `daily` | Anonymous install + DAU statistics: `daily` (on, default), `install` (first run only), `off` (never) |
-
-## Anonymous statistics (install + DAU)
-
-The detail page's **Yazi panel** section has an **Allow anonymous usage statistics**
-switch, **on by default**. Turning it off writes `telemetryLevel: off` and stops
-all reporting: no state file is read or created and no request is made.
-
-When on, the Host fires one anonymous report per local day (`Asia/Shanghai`)
-to the same collector `dsh-decision-engine` uses (`https://dsh.zuos.us/api/e`):
-
-- the first run sends an `install` event; later days send a `heartbeat` event
-  that counts as one daily active user;
-- payload contains only a random UUIDv4 install id, plugin version, OS, CPU
-  architecture and the event kind. **No paths, file names, session content or
-  API keys** are sent;
-- the state file is `<DSH_HOME>/plugins/dsh-yazi/analytics.json` (delete it to
-  start with a fresh anonymous id). A day is counted at most once; failures
-  never block the plugin.
 
 ## Requirements and limits
 

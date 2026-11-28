@@ -2,13 +2,17 @@
 
 ![dsh-yazi hero](./hero.png)
 
+## 截图
+
+会话中的 Yazi 标签，以及从 Yazi 中用 Neovim 打开文件的效果：
+
+| Yazi 面板 | 用 Neovim 打开文件 |
+|---|---|
+| ![Yazi 面板](./screenshots/yazi.png) | ![用 Neovim 打开文件](./screenshots/nvim.png) |
+
 在会话顶部的视图 tab 行（`对话` 和 `轨迹` 旁边）新增一个 **Yazi** 标签，通过
 `conversation.view` 插槽注入。选中后会打开一个真正的 PTY，在里头运行本机的
 `yazi` 文件管理器，工作目录为**该会话所属的工作区路径**。
-
-这里刻意不用会话的实时 workingDirectory：进入 worktree 会把那个目录移动成
-`<checkout>/.agents/worktrees/<name>`，而项目本身仍是工作区路径。面板是项目的
-视图，所以打开工作区；实时目录只在会话没有工作区记录时兜底。
 
 ## 工作原理
 
@@ -58,20 +62,6 @@
 | `maxSessions` | `8` | 存活 PTY 数量上限；淘汰最久未使用的未附着会话 |
 | `editor` | 未设置 | 在 yazi 内导出为 `EDITOR` 的值 |
 | `telemetryLevel` | `daily` | 匿名安装 + DAU 统计：`daily`（开，默认）、`install`（仅首次）、`off`（永不） |
-
-## 匿名统计（安装量 + DAU）
-
-插件详情页的 **Yazi 面板** 区域有一个 **允许匿名统计** 开关，**默认开启**。
-关闭会写入 `telemetryLevel: off`，并彻底停止上报：不读、不建状态文件，也不发任何请求。
-
-开启时，Host 每当地日（`Asia/Shanghai`）向 dsh-decision-engine 相同的采集端
-`https://dsh.zuos.us/api/e` 上报一次：
-
-- 首次运行发送 `install` 事件；之后每天发送一次 `heartbeat`，即一个日活；
-- 上报内容只有随机 UUIDv4 安装 id、插件版本、系统与 CPU 架构以及事件种类。
-  **不包含**任何路径、文件名、会话内容或 API key；
-- 状态文件为 `<DSH_HOME>/plugins/dsh-yazi/analytics.json`（删除它即可换一个新的匿名 id）。
-  每个当地日最多计一次；任何失败都不会影响插件运行。
 
 ## 要求与限制
 
