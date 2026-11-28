@@ -25,9 +25,11 @@
  * @returns {{ dispose: Function, resize: Function, kill: Function, send: Function, focus: Function }}
  */
 // FitAddon measures the container with a fractional CSS cell width, while xterm
-// paints on a device-pixel-rounded grid. Reserving one column keeps yazi from
-// drawing its rightmost glyph past the visible edge of the panel.
-const PTY_COLUMN_SLACK = 1
+// paints on a device-pixel-rounded grid. The rightmost glyphs can land past the
+// visible edge (a CJK glyph needs two cells, so one cell of slack is not enough
+// when it lands at the last column). Keep a few columns in reserve so yazi's
+// preview never paints into the clipped zone.
+const PTY_COLUMN_SLACK = 3
 
 function mountYaziTerminal(options) {
   const { stage, bundle, query, notify } = options
@@ -83,7 +85,10 @@ function mountYaziTerminal(options) {
     report('url-failed', { message: error?.message })
     throw error
   }
-  report('connecting', { url, cwd: query?.cwd, sid: query?.sid })
+  report('connecting', {
+    url, cwd: query?.cwd, sid: query?.sid,
+    gridCols: term.cols, ptyCols: opening.cols, slack: PTY_COLUMN_SLACK,
+  })
   const socket = new win.WebSocket(url)
   socket.binaryType = 'arraybuffer'
 

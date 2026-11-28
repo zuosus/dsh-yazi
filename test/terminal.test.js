@@ -39,6 +39,13 @@ function loadTerminal() {
   return context
 }
 
+/** The PTY reserves columns beyond the terminal grid so yazi never paints into
+ *  the clipped right edge. Read it from the loaded source, not a hard-coded
+ *  number, so the assertions track the real value. */
+function slackOf(context) {
+  return vm.runInContext('PTY_COLUMN_SLACK', context)
+}
+
 function fakeTerminal() {
   const written = []
   let dataHandler = null
@@ -123,15 +130,16 @@ test('mount opens the terminal, observes the stage and announces connecting', ()
   assert.deepEqual(events, [{ type: 'connecting' }])
 })
 
-test('opening the socket syncs the size with one column of slack', () => {
-  const { socket, term } = harness()
+test('opening the socket syncs the size with safety columns of slack', () => {
+  const { socket, term, context } = harness()
   socket.readyState = 1
   socket.onopen()
   // FitAddon uses the fractional CSS cell width; xterm renders on a rounded
-  // device-pixel grid. Reserving one column keeps the rightmost glyph from
-  // being clipped by the container.
+  // device-pixel grid. Reserving columns keeps the rightmost glyph — a CJK
+  // glyph needs two cells — from being clipped by the container.
   const sent = socket.sent.map((s) => JSON.parse(s))
-  assert.deepEqual(sent, [{ t: 'size', cols: term.cols - 1, rows: term.rows }])
+  assert.deepEqual(sent, [{ t: 'size', cols: term.cols - slackOf(context), rows: term.rows }])
+  assert.ok(slackOf(context) >= 2, 'a single cell is not enough for a trailing wide glyph')
 })
 
 test('a hello message reports ready with the directory and source', () => {
@@ -214,12 +222,12 @@ test('a resync detours by one column and returns to the width it was told', () =
 })
 
 test('the resync width matches the width sent on open, with no double slack', () => {
-  const { socket, term, timers } = harness()
+  const { socket, term, timers, context } = harness()
   socket.readyState = 1
   // socket.onopen sends the PTY width for a 100-column grid.
   socket.onopen()
   const opening = JSON.parse(socket.sent.at(-1))
-  assert.equal(opening.cols, term.cols - 1, 'one column of slack, exactly')
+  assert.equal(opening.cols, term.cols - slackOf(context), 'slack applied exactly once')
   // The Host echoes that same width back in resync; the detour must land on it.
   socket.onmessage({ data: JSON.stringify({ t: 'resync', cols: opening.cols, rows: term.rows }) })
   timers.at(-1)()
@@ -334,6 +342,11 @@ test('mount reports the socket URL it is about to open', () => {
   assert.match(report.detail.url, /[?&]sid=s1/)
   assert.match(report.detail.url, /[?&]cols=\d+/)
   assert.match(report.detail.url, /[?&]rows=\d+/)
+  // If a glyph is ever clipped again, these numbers tell us immediately whether
+  // the grid, the slack, or the PTY width drifted — no guesswork needed.
+  assert.equal(report.detail.gridCols, term.cols)
+  assert.equal(report.detail.ptyCols, term.cols - slackOf(context))
+  assert.equal(report.detail.slack, slackOf(context))
 })
 
 test('a rejected socket reports the close code to the Host', () => {
@@ -396,7 +409,7 @@ test('re-fits once web fonts are ready, so the grid does not outgrow the contain
   // arrive later (theme font or an @font-face); when it does the cells get
   // wider and the old column count paints past the right edge. A fonts-ready
   // re-fit is what keeps the PTY size in sync with the final metrics.
-  const { socket, term, timers, fontsReadyResolve } = harness()
+  const { socket, term, timers, fontsReadyResolve, context } = harness()
   socket.readyState = 1
   const before = term.cols
   // Simulate the font swap: a wider cell means fewer columns fit.
@@ -409,7 +422,7 @@ test('re-fits once web fonts are ready, so the grid does not outgrow the contain
   timers.at(-1)()
   const last = JSON.parse(socket.sent.at(-1))
   assert.equal(last.t, 'size')
-  assert.equal(last.cols, term.cols - 1, 'pty size must follow the re-fitted column count')
+  assert.equal(last.cols, term.cols - slackOf(context), 'pty size must follow the re-fitted column count')
 })
 
 test('the auto-focus can be declined so it never steals the keyboard', () => {
