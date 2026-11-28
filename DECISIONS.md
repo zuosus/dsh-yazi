@@ -1,6 +1,29 @@
 # DECISIONS
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-031 2026-11-28 浏览器关闭 socket 只结束挂接，绝不再顺带终止 yazi
+
+用户报告：在 yazi 标签里移动光标、进入子目录，切到别的标签再切回来，yazi 像被 reset 一样回到工作区第一个条目。
+README 的表格本来承诺「Switch to another view tab → Socket detaches; yazi keeps running」，实际行为与文档相反。
+
+- **根因在 Host 的 close 分支**：`YaziSessions._dispatchFrame` 收到 WebSocket `close` 帧时，除了回 echo 还调用
+  `this._terminate(entry)`。DSH 的 `conversation.view` 槽用 `{ only: viewId }` 渲染（切走即卸载），
+  面板卸载时 `terminal.dispose()` 执行 `socket.close(1000, 'panel closed')`，于是每次切标签都真的 kill 掉了 PTY。
+  下次切回来，`obtain()` 找不到活会话 → 重新 spawn 一个 yazi，cwd 仍是工作区根、光标回到第一个条目。
+- **日志证据**：`$TMPDIR/dsh-yazi.log` 里 session `48392126…` 一个会话留下 21 组 connect→spawn 记录，
+  即 21 次切标签 = 21 个 yazi 进程，这与「一会话一 PTY」的设计直接矛盾。
+- **修复**：close 帧只回 echo + `socket.destroy()`，挂接由 `attach()` 的 close 监听摘除；PTY 的生命周期改由
+  空闲回收（`idleMinutes`，默认 30 分钟）和显式 `kill`（工具栏「退出 yazi」）负责。这正是「一条 socket 只是一次挂接」
+  的本意，也与 README 的承诺一致。
+- **真机端到端验证**：用 node-pty 起真 yazi（真 PTY、真 xterm 协议帧）驱动真实 `YaziSessions`，11 项检查全绿：
+  切标签后 `spawns=1` 且 `isLive=true`，返回后重绘仍是同一子目录、同一光标条目；`kill` 仍能结束会话。
+  同一套用例跑修复前代码（`/tmp/prefix-src`）得 6/11：第二只 yazi 被 spawn（`spawns=2`）、返回后画面回到
+  `alpha.txt,inner.txt` 根目录、光标落到 `sub1`——与用户描述完全一致，证明这是该 bug 而非环境问题。
+- **测试先行**：`test/pty.test.js` 新增 3 条（close 帧不杀 PTY、重开不二次 spawn、kill 仍生效；`fakeSocket`
+  补 `destroy()` 与 `clientCloseFrame()`）。先跑确认 2 条因行为缺失而红，改后 `make check` 198 条全绿。
+- **代价**：改动 1 处分支（删 1 行加注释），无接口、协议、配置变化；不新增进程或状态。
+- 版本不变（补丁级修复，随下次发布）。
+
 ## DEC-030 2026-11-28 终端列数留 1 列余量，避免 yazi 右缘被裁
 
 用户报告：yazi 视图里 README 预览的右缘被截断——`**实` 右边应是 `验期` 却看不到。根因方向：xterm 的 FitAddon 用**分数 CSS 单元格宽度**算列数（`floor(可用宽 / css.cell.width)`），而 xterm 实际按设备像素取整后的网格绘制；再叠加字体度量在挂载后才稳定（主题字体 / `@font-face`），初始算出的列数会偏大，yazi 按偏大的 PTY 列数排版，最右 1~数个字符被容器裁掉。

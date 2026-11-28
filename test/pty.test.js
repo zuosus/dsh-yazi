@@ -59,6 +59,7 @@ function fakeSocket() {
   socket.write = (chunk) => { socket.writes.push(chunk); return true }
   socket.destroyed = false
   socket.close = () => { socket.destroyed = true; socket.emit('close') }
+  socket.destroy = () => { if (socket.destroyed) return; socket.destroyed = true; socket.emit('close') }
   // Convenience: decode everything written so far (server frames are unmasked).
   const parser = new FrameParser({ requireMask: false })
   socket.messages = () => {
@@ -75,6 +76,14 @@ function clientTextFrame(payload) {
   const masked = Buffer.from(body)
   for (let i = 0; i < masked.length; i += 1) masked[i] ^= mask[i % 4]
   return Buffer.concat([Buffer.from([0x81, 0x80 | body.length]), mask, masked])
+}
+
+function clientCloseFrame(code) {
+  const body = Buffer.alloc(2)
+  body.writeUInt16BE(code, 0)
+  const mask = Buffer.from([1, 2, 3, 4])
+  for (let i = 0; i < body.length; i += 1) body[i] ^= mask[i % 4]
+  return Buffer.concat([Buffer.from([0x88, 0x80 | body.length]), mask, body])
 }
 
 function makeRegistry(handles = [], { idleMs = 0, maxSessions = 8, reapIntervalMs = 5 } = {}) {
@@ -192,6 +201,55 @@ test('socket close detaches automatically', async () => {
   socket.close()
   handle.output.emit('data', Buffer.from('late'))
   assert.equal(socket.messages().length, 0)
+  await registry.terminateAll()
+})
+
+test('a client close frame detaches the socket without killing the PTY', async () => {
+  const handle = fakeHandle()
+  const { registry } = makeRegistry([handle])
+  await registry.obtain('k', { cwd: '/workspace' })
+  const socket = fakeSocket()
+  registry.attach('k', socket)
+  // Switching view tabs unmounts the panel, which closes its socket with 1000.
+  // That is an attachment ending, not a request to end yazi: the whole point of
+  // one long-lived PTY per session is that the directory and cursor survive.
+  socket.emit('data', clientCloseFrame(1000))
+  assert.equal(handle.terminated, false, 'a tab switch must not terminate the PTY')
+  assert.equal(registry.isLive('k'), true)
+  assert.equal(socket.destroyed, true, 'the detached socket is still released')
+  // The close echo is the last frame this socket ever sees.
+  const written = socket.messages().length
+  handle.output.emit('data', Buffer.from('late'))
+  assert.equal(socket.messages().length, written, 'the output pump is detached')
+  await registry.terminateAll()
+})
+
+test('reopening the tab reuses the same PTY instead of spawning a new one', async () => {
+  const handle = fakeHandle()
+  const { registry, specs } = makeRegistry([handle])
+  await registry.obtain('k', { cwd: '/workspace' })
+  const first = fakeSocket()
+  registry.attach('k', first)
+  first.emit('data', clientCloseFrame(1000))
+
+  // Back to the Yazi tab: the client reconnects and the route obtains the same
+  // key, so it must get the live process back — a second spawn is exactly the
+  // "yazi reset to the first entry" symptom.
+  const again = await registry.obtain('k', { cwd: '/workspace' })
+  assert.equal(specs.length, 1, 'the same session must not spawn a second yazi')
+  assert.equal(again.handle, handle)
+  await registry.terminateAll()
+})
+
+test('an explicit kill frame still ends the session', async () => {
+  const handle = fakeHandle()
+  const { registry } = makeRegistry([handle])
+  await registry.obtain('k', { cwd: '/workspace' })
+  const socket = fakeSocket()
+  registry.attach('k', socket)
+  socket.emit('data', clientTextFrame(JSON.stringify({ t: 'kill' })))
+  assert.equal(handle.terminated, true)
+  assert.equal(registry.isLive('k'), false)
   await registry.terminateAll()
 })
 

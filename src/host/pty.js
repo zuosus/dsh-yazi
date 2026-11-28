@@ -169,8 +169,15 @@ export class YaziSessions {
     }
     if (frame.type === 'pong') return
     if (frame.type === 'close') {
+      // A socket close ends an ATTACHMENT, not the process. DSH renders the
+      // selected view with `{ only: viewId }`, so switching to another tab
+      // unmounts the panel and the browser closes its socket with 1000 —
+      // terminating here would kill yazi on every tab switch and the next visit
+      // would spawn a fresh one at the workspace root, losing the directory and
+      // cursor the one-PTY-per-session design exists to keep. Echo the close and
+      // release the socket; the 'close' handler in attach() detaches it, and the
+      // idle reaper or `kill` (the toolbar's Quit yazi) is what ends yazi.
       writeSocket(socket, encodeFrame(OPCODES.close, frame.code ?? CLOSE_CODES.normal))
-      this._terminate(entry)
       socket.destroy?.()
     }
   }
